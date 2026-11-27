@@ -151,6 +151,13 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
   in the blob (`dph`). Albums burn with the game, so the next game simply
   re-uploads. `dp` is already the dev-card-played flag — don't reuse it.
 
+- **Dev cards have their own faces (`DevIcon`) and one rule for "playable
+  now" (`devPlayableNow`).** The hand's `dev-row` lights a card the same way
+  the port row lights a port, and `knight-first` sits beside the Roll button
+  whenever a knight can go before the dice. Both open the `devcard` sheet,
+  which is where a card is actually played — keep that one confirm step.
+  The cup guide (`k: "cups"`) reads each cup's `how` text from `CUPS`.
+
 ## Rules coverage
 
 Full ruleset: snake-draft setup, production with the official bank-shortage

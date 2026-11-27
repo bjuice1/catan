@@ -476,6 +476,20 @@ const DEV_TEXT = {
   monopoly: "Name a resource. Everyone hands you all of theirs.",
 };
 
+const DEV_SHORT = { knight: "Knight", vp: "Point", road: "Roads", plenty: "Plenty", monopoly: "Monopoly" };
+const DEV_WHEN = {
+  knight: "On your turn — before you roll, or any time after. One development card per turn.",
+  vp: "Never played. It counts quietly and is revealed when you win.",
+  road: "On your turn, after you roll. One development card per turn.",
+  plenty: "On your turn, after you roll. One development card per turn.",
+  monopoly: "On your turn, after you roll. One development card per turn.",
+};
+/* can this seat play this card right now: before rolling only a knight may
+   be played; one dev card per turn; never the turn it was bought */
+const devPlayableNow = (g, p, c) => p != null && g.turn === p && g.winner == null
+  && (g.phase === "main" || (g.phase === "roll" && c.type === "knight"))
+  && !g.devPlayed && c.turn < g.turnNo && !c.used && c.type !== "vp";
+
 /* ---------- game creation ---------- */
 function newGame(code, names, mapId) {
   const map = MAPS[mapId] ? mapId : "classic";
@@ -751,11 +765,16 @@ function lobbyAddSeat(g) {
    lap, then they rotate. The schedule is a pure function of gameNo, so
    nothing about it travels — only the trophies won. Every stat is public. */
 const BASE_CUPS = [
-  { name: "Harvest Cup", icon: "🌾", what: "most resources gained", unit: "gained", stat: (g, i) => g.stats?.[i]?.[0] || 0 },
-  { name: "Road Cup", icon: "🛣️", what: "longest road at the end", unit: "long", stat: (g, i) => g.roadLen?.[i] || 0 },
-  { name: "Knight Cup", icon: "⚔️", what: "most knights played", unit: "knights", stat: (g, i) => g.knights?.[i] || 0 },
-  { name: "Pirate Cup", icon: "🏴‍☠️", what: "most robber steals", unit: "steals", stat: (g, i) => g.stats?.[i]?.[1] || 0 },
-  { name: "Skyline Cup", icon: "🏙️", what: "most cities on the board", unit: "cities", stat: (g, i) => countOwned(g, i, "city") },
+  { name: "Harvest Cup", icon: "🌾", what: "most resources gained", unit: "gained",
+    how: "Collect the most resource cards from the dice over the whole game (gold counts). Trades, steals and bank deals don't.", stat: (g, i) => g.stats?.[i]?.[0] || 0 },
+  { name: "Road Cup", icon: "🛣️", what: "longest road at the end", unit: "long",
+    how: "Have the longest unbroken road when the game ends. It can be shorter than 5, and ships count on New Shores.", stat: (g, i) => g.roadLen?.[i] || 0 },
+  { name: "Knight Cup", icon: "⚔️", what: "most knights played", unit: "knights",
+    how: "Play the most knight cards. Knights still sitting in your hand don't count.", stat: (g, i) => g.knights?.[i] || 0 },
+  { name: "Pirate Cup", icon: "🏴‍☠️", what: "most robber steals", unit: "steals",
+    how: "Steal the most cards with the robber, whether you moved it with a seven or a knight.", stat: (g, i) => g.stats?.[i]?.[1] || 0 },
+  { name: "Skyline Cup", icon: "🏙️", what: "most cities on the board", unit: "cities",
+    how: "Have the most cities standing when the game ends.", stat: (g, i) => countOwned(g, i, "city") },
 ];
 /* the Crown: in each of the five, you score one point per player you beat
    outright plus one, so a 4-seat table runs 4-3-2-1 with ties sharing high */
@@ -764,10 +783,18 @@ const crownStat = (g, i) => BASE_CUPS.reduce((s, c) => {
   return s + g.players.length - g.players.filter((_, j) => c.stat(g, j) > mine).length;
 }, 0);
 const CUPS = [...BASE_CUPS,
-  { name: "Crown Cup", icon: "👑", what: "best across all five cups", unit: "crown pts", stat: crownStat }];
+  { name: "Crown Cup", icon: "👑", what: "best across all five cups", unit: "crown pts",
+    how: "Do best across the other five cups at once. In each one, first place scores a point per player at the table, and every place below scores one less; ties share the higher place. The biggest total takes the Crown.", stat: crownStat }];
 const CUP_EVERY = 3;
 const cupFor = (gameNo) => (gameNo % CUP_EVERY === 0 ? (gameNo / CUP_EVERY - 1) % CUPS.length : -1);
 const cupOf = (g) => cupFor(g.gameNo || 1);
+/* the next game of this arena that plays cup k (the one on screen counts
+   until it is won) */
+const nextGameOfCup = (g, k) => {
+  let n = (g.gameNo || 1) + (g.winner == null ? 0 : 1);
+  while (cupFor(n) !== k) n++;
+  return n;
+};
 const nextCupGame = (gameNo) => (Math.floor(gameNo / CUP_EVERY) + 1) * CUP_EVERY;
 /* whoever leads the cup's stat right now (a tie is everyone tied); nobody
    leads at zero — an unplayed Knight Cup stays in the cabinet */
@@ -1886,6 +1913,34 @@ function PieceIcon({ kind, color, size = 26 }) {
       {kind === "city" && <g><rect x="2.5" y="10" width="15" height="7.5" fill={fill} stroke={edge} strokeWidth="0.8" /><polygon points="2.5,10 7.5,4 12.5,10" fill={fill} stroke={edge} strokeWidth="0.8" /></g>}
       {kind === "point" && <polygon points="10,2 12.4,7.4 18.2,7.9 13.8,11.7 15.2,17.4 10,14.3 4.8,17.4 6.2,11.7 1.8,7.9 7.6,7.4" fill={fill} stroke={edge} strokeWidth="0.8" />}
       {kind === "dev" && <g><rect x="5" y="2.5" width="10" height="15" rx="1.5" fill={fill} stroke={edge} strokeWidth="0.8" /><text x="10" y="13.6" textAnchor="middle" fontSize="9" fontFamily={dispFont} fontWeight="600" fill="rgba(6,20,25,.8)">?</text></g>}
+    </svg>
+  );
+}
+/* each development card as its own little card face */
+const DEV_INK = { knight: "#8a2f2a", vp: "#b8811c", road: "#7b4a26", plenty: "#3d7a3a", monopoly: "#6a3d9a" };
+function DevIcon({ type, size = 26 }) {
+  const ink = DEV_INK[type] || "#333";
+  return (
+    <svg width={size * 20 / 26} height={size} viewBox="0 0 20 26" style={{ display: "block", flexShrink: 0 }}>
+      <rect x="1" y="1" width="18" height="24" rx="2.6" fill="#f2ead6" stroke="rgba(6,20,25,.75)" strokeWidth="0.9" />
+      <rect x="2.6" y="2.6" width="14.8" height="20.8" rx="1.6" fill="none" stroke={ink} strokeWidth="0.6" opacity="0.5" />
+      {type === "knight" && <g fill={ink}>
+        <polygon points="10,4 11.7,7.2 11.7,15.4 8.3,15.4 8.3,7.2" />
+        <rect x="5.4" y="15.4" width="9.2" height="1.9" rx="0.6" />
+        <rect x="9.1" y="17.3" width="1.8" height="3.4" />
+        <circle cx="10" cy="21.4" r="1.35" /></g>}
+      {type === "vp" && <polygon fill={ink} transform="translate(10 13.4) scale(.74) translate(-10 -10)"
+        points="10,2 12.4,7.4 18.2,7.9 13.8,11.7 15.2,17.4 10,14.3 4.8,17.4 6.2,11.7 1.8,7.9 7.6,7.4" />}
+      {type === "road" && <g fill={ink} transform="rotate(-32 10 13)">
+        <rect x="3.6" y="8.6" width="12.8" height="3.1" rx="1.5" />
+        <rect x="3.6" y="14.3" width="12.8" height="3.1" rx="1.5" /></g>}
+      {type === "plenty" && <g>
+        <circle cx="7.6" cy="10" r="3.3" fill={ink} /><circle cx="12.4" cy="10" r="3.3" fill={ink} opacity="0.7" />
+        <text x="10" y="21.6" textAnchor="middle" fontSize="7.4" fontFamily={dispFont} fontWeight="700" fill={ink}>+2</text></g>}
+      {type === "monopoly" && <g fill={ink} stroke="#f2ead6" strokeWidth="0.7">
+        <rect x="7.2" y="7" width="5.6" height="9" rx="1" transform="rotate(-24 10 19)" />
+        <rect x="7.2" y="7" width="5.6" height="9" rx="1" transform="rotate(24 10 19)" />
+        <rect x="7.2" y="6" width="5.6" height="9" rx="1" /></g>}
     </svg>
   );
 }
@@ -3054,8 +3109,7 @@ export default function App() {
   /* ports you own, 2:1s first — the hand's port row and the bank sheet's rates */
   const myPorts = actor != null ? [...portsFor(g, actor)].sort((a, b) => (a === "any") - (b === "any")) : [];
   /* before rolling, only a knight may be played; one dev card per turn */
-  const devPlayable = (c) => myTurn && (g.phase === "main" || (g.phase === "roll" && c.type === "knight"))
-    && !g.devPlayed && c.turn < g.turnNo && !c.used && c.type !== "vp";
+  const devPlayable = (c) => devPlayableNow(g, actor, c);
   /* can this be built right now: affordable (or free roads), pieces left,
      and somewhere legal to put it */
   const canDo = (k) => {
@@ -3180,7 +3234,7 @@ export default function App() {
           const { k, best, seats } = cupLeaders(g);
           const who = g.winner != null ? cupWinners(g) : seats;
           return (
-            <div title="cup-chip" onClick={() => setModal({ k: "log" })} style={{ marginTop: 6, fontFamily: dispFont, fontSize: 12,
+            <div title="cup-chip" onClick={() => setModal({ k: "cups", cup: k })} style={{ marginTop: 6, fontFamily: dispFont, fontSize: 12,
               letterSpacing: ".1em", textTransform: "uppercase", color: C.gold, cursor: "pointer",
               border: `1px solid ${C.gold}`, borderRadius: 4, padding: "3px 8px", background: "rgba(224,164,55,.08)",
               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -3335,8 +3389,18 @@ export default function App() {
           )}
           {/* the one thing you must do now sits here, under the board, never below the fold */}
           {myTurn && g.phase === "roll" ? (
-            <Btn tone="go" style={{ flex: 1, padding: "14px", fontSize: 16 }}
-              onClick={() => apply((d) => rollDice(d))}>Roll the dice</Btn>
+            <>
+              <Btn tone="go" style={{ flex: 1, padding: "14px", fontSize: 16 }}
+                onClick={() => apply((d) => rollDice(d))}>Roll the dice</Btn>
+              {/* a knight is the one card you may play before the dice — easy to miss */}
+              {g.devHands[actor].some(devPlayable) && (
+                <button title="knight-first" className="hb-urgent" onClick={() => setModal({ k: "devcard", type: "knight" })}
+                  style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, background: "rgba(224,164,55,.16)",
+                    border: `1px solid ${C.gold}`, color: C.gold, borderRadius: 5, padding: "6px 9px", cursor: "pointer",
+                    fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", textAlign: "left", lineHeight: 1.25 }}>
+                  <DevIcon type="knight" size={30} /><span>Knight<br />first?</span></button>
+              )}
+            </>
           ) : (
             <span style={{ fontSize: 15, lineHeight: 1.4 }}>{status}</span>
           )}
@@ -3417,9 +3481,24 @@ export default function App() {
           <div style={{ display: "flex", gap: 6 }}>
             {RES.map((r) => <Chip key={r} res={r} n={hand[r]} />)}
           </div>
-          {g.devHands[actor].filter((c) => !c.used).length > 0 && (
-            <div style={{ marginTop: 8, color: C.parchDim, fontSize: 13 }}>
-              Cards: {g.devHands[actor].filter((c) => !c.used).map((c) => DEV_LABEL[c.type]).join(", ")}
+          {/* your development cards, one symbol each: lit and pulsing when it
+              can be played right now — a tap explains the card and plays it */}
+          {g.devHands[actor].some((c) => !c.used) && (
+            <div title="dev-row" style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+              {Object.keys(DEV_LABEL).filter((t) => g.devHands[actor].some((c) => !c.used && c.type === t)).map((t) => {
+                const mineOf = g.devHands[actor].filter((c) => !c.used && c.type === t);
+                const ready = mineOf.some(devPlayable);
+                return (
+                  <button key={t} title={`dev-${t}`} className={ready ? "hb-urgent" : undefined}
+                    onClick={() => setModal({ k: "devcard", type: t })} style={{ display: "flex", alignItems: "center", gap: 5,
+                    background: ready ? "rgba(224,164,55,.16)" : "rgba(255,255,255,.03)",
+                    border: `1px solid ${ready ? C.gold : C.line}`, color: ready ? C.gold : C.parchDim,
+                    borderRadius: 5, padding: "4px 8px 4px 5px", fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em",
+                    textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
+                    <span style={{ opacity: ready || t === "vp" ? 1 : 0.6 }}><DevIcon type={t} size={24} /></span>
+                    {DEV_SHORT[t]}{mineOf.length > 1 ? ` ×${mineOf.length}` : ""}</button>
+                );
+              })}
             </div>
           )}
           {/* what you can build right now, one tap away — no scrolling to the build tab */}
@@ -3498,7 +3577,7 @@ export default function App() {
                     <span style={{ width: 16, fontFamily: dispFont, fontSize: 12, color: C.parchDim }}>{rank + 1}</span>
                     <span style={{ width: 9, height: 9, borderRadius: 2, background: swatchBg(g.players[s.i].color) }} />
                     <span style={{ flex: 1, fontSize: 14, color: rank === 0 ? C.gold : C.parch }}>{s.name}</span>
-                    {cabinet(tro[s.i]) && <span title="trophy-shelf" style={{ fontSize: 13 }}>{cabinet(tro[s.i])}</span>}
+                    {cabinet(tro[s.i]) && <span title="trophy-shelf" onClick={() => setModal({ k: "cups" })} style={{ fontSize: 13, cursor: "pointer" }}>{cabinet(tro[s.i])}</span>}
                     <span style={{ fontFamily: dispFont, fontSize: 15, color: rank === 0 ? C.gold : C.parch }}>{s.w}</span>
                   </div>
                 ));
@@ -3506,7 +3585,7 @@ export default function App() {
               {(() => {
                 const n = nextCupGame(g.gameNo || 1), k = cupFor(n);
                 return (
-                  <div title="next-cup" style={{ marginTop: 6, fontSize: 12, color: n === (g.gameNo || 1) + 1 ? C.gold : C.parchDim }}>
+                  <div title="next-cup" onClick={() => setModal({ k: "cups", cup: k })} style={{ marginTop: 6, fontSize: 12, cursor: "pointer", color: n === (g.gameNo || 1) + 1 ? C.gold : C.parchDim }}>
                     {n === (g.gameNo || 1) + 1
                       ? `🏆 Next island is the ${CUPS[k].name} — ${CUPS[k].what} takes the trophy.`
                       : `Next cup: game ${n}, the ${CUPS[k].name} ${CUPS[k].icon}`}
@@ -3689,8 +3768,13 @@ function DevList({ g, actor, devPlayable, apply, setModal }) {
         const ok = devPlayable(c);
         return (
           <div key={i} style={{ border: `1px solid ${C.line}`, borderRadius: 6, padding: "10px 12px" }}>
-            <div style={{ fontFamily: dispFont, fontSize: 14, letterSpacing: ".1em", textTransform: "uppercase" }}>{DEV_LABEL[c.type]}</div>
-            <div style={{ color: C.parchDim, fontSize: 13, margin: "3px 0 8px" }}>{DEV_TEXT[c.type]}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+              <DevIcon type={c.type} size={34} />
+              <div>
+                <div style={{ fontFamily: dispFont, fontSize: 14, letterSpacing: ".1em", textTransform: "uppercase" }}>{DEV_LABEL[c.type]}</div>
+                <div style={{ color: C.parchDim, fontSize: 13, marginTop: 3 }}>{DEV_TEXT[c.type]}</div>
+              </div>
+            </div>
             {c.type !== "vp" && (
               <Btn disabled={!ok} onClick={() => {
                 if (c.type === "plenty") return setModal({ k: "plenty", idx });
@@ -3780,7 +3864,7 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
                     gained {tot(0)} · stolen {tot(1)} · sevens {tot(2)}
                   </div>
                   {cabinet(tro[s.i]) && (
-                    <div title="trophy-cabinet" style={{ marginLeft: 33, fontSize: 12, color: C.gold }}>🏆 {cabinet(tro[s.i])}</div>
+                    <div title="trophy-cabinet" onClick={() => setModal({ k: "cups", back: modal })} style={{ marginLeft: 33, fontSize: 12, color: C.gold, cursor: "pointer" }}>🏆 {cabinet(tro[s.i])} <span style={{ color: C.parchDim }}>· what are these?</span></div>
                   )}
                   {lengths.length > 1 && (
                     <div style={{ marginLeft: 33, fontSize: 11, color: C.parchDim }}>
@@ -4195,16 +4279,17 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
               <Eyebrow>{mine ? "Your" : `${p.name}'s`} trophy cabinet — {total} 🏆</Eyebrow>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
                 {CUPS.map((c, k) => (
-                  <div key={k} style={{ border: `1px solid ${row[k] ? C.gold : C.line}`, borderRadius: 5, padding: "6px 4px",
-                    textAlign: "center", background: row[k] ? "rgba(224,164,55,.1)" : "transparent", opacity: row[k] ? 1 : 0.4 }}>
+                  <button key={k} title={`cup-tile-${k}`} onClick={() => setModal({ k: "cups", cup: k, back: modal })}
+                    style={{ border: `1px solid ${row[k] ? C.gold : C.line}`, borderRadius: 5, padding: "6px 4px", cursor: "pointer",
+                    textAlign: "center", background: row[k] ? "rgba(224,164,55,.1)" : "transparent", opacity: row[k] ? 1 : 0.55 }}>
                     <div style={{ fontSize: 20, filter: row[k] ? "none" : "grayscale(1)" }}>{c.icon}</div>
                     <div style={{ fontSize: 11, color: row[k] ? C.gold : C.parchDim }}>{c.name}</div>
                     <div style={{ fontFamily: dispFont, fontSize: 14, color: row[k] ? C.gold : C.parchDim }}>×{row[k]}</div>
-                  </div>
+                  </button>
                 ))}
               </div>
               <div style={{ marginTop: 6, color: C.parchDim, fontSize: 12, lineHeight: 1.5 }}>
-                Every {CUP_EVERY}rd game of the arena is a cup. Next: game {cupOf(g) >= 0 && g.winner == null ? g.gameNo : nextCupGame(g.gameNo || 1)}.
+                Every {CUP_EVERY}rd game of the arena is a cup. Next: game {cupOf(g) >= 0 && g.winner == null ? g.gameNo : nextCupGame(g.gameNo || 1)}. Tap a cup to see how it's won.
               </div>
             </div>
           );
@@ -4254,6 +4339,84 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
           onClick={() => { apply((d) => doDiscard(d, actor, pick)); close(); }}>
           {total === owed ? `Discard ${owed}` : `${total} of ${owed} chosen`}</Btn>}>
         <ResStepper value={pick} max={hand} onChange={(r, v) => setPick({ ...pick, [r]: Math.min(v, hand[r]) })} />
+      </Sheet>
+    );
+  }
+
+  if (modal.k === "cups") {
+    /* the guide to the cups; opened from a cabinet it goes back there */
+    const back = () => setModal(modal.back || null);
+    const tro = trophiesNow(g);
+    return (
+      <Sheet title="The cups" onClose={back}
+        footer={modal.back ? <Btn style={{ flex: 1 }} onClick={back}>Back</Btn> : null}>
+        <div title="cups-guide">
+          <div style={{ fontSize: 14, lineHeight: 1.55 }}>
+            Every {CUP_EVERY}rd game of an arena is a <b>cup game</b>. It plays like any other game and the winner still takes the ★.
+            On top of that, a 🏆 goes to whoever leads that cup's contest when the game ends — so you can lose the game and still take the trophy.
+          </div>
+          <div style={{ marginTop: 6, color: C.parchDim, fontSize: 13, lineHeight: 1.5 }}>
+            A tie goes to the higher final score, then to the game's winner; if it's still level, the trophy is shared.
+            If nobody scores at all, nobody gets it. The six cups come round in this order, then start again.
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+            {CUPS.map((c, k) => {
+              const on = modal.cup === k;
+              const holders = g.players.flatMap((pl, i) => (tro[i][k] ? [pl.name + (tro[i][k] > 1 ? " ×" + tro[i][k] : "")] : []));
+              const n = nextGameOfCup(g, k);
+              return (
+                <div key={k} title={`cup-info-${k}`} onClick={() => setModal({ ...modal, cup: k })}
+                  style={{ border: `1px solid ${on ? C.gold : C.line}`, borderRadius: 6, padding: "9px 11px", cursor: "pointer",
+                    background: on ? "rgba(224,164,55,.1)" : "transparent" }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                    <span style={{ fontSize: 20 }}>{c.icon}</span>
+                    <span style={{ flex: 1, fontFamily: dispFont, fontSize: 14, letterSpacing: ".1em", textTransform: "uppercase",
+                      color: on ? C.gold : C.parch }}>{c.name}</span>
+                    <span style={{ fontSize: 11, color: C.parchDim }}>{n === (g.gameNo || 1) && g.winner == null ? "this game" : `game ${n}`}</span>
+                  </div>
+                  <div style={{ fontSize: 13, lineHeight: 1.5, marginTop: 3 }}>{c.how}</div>
+                  <div style={{ fontSize: 12, color: holders.length ? C.gold : C.parchDim, marginTop: 3 }}>
+                    {holders.length ? `Held by ${holders.join(", ")}` : "Nobody has won it yet"}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </Sheet>
+    );
+  }
+
+  if (modal.k === "devcard") {
+    /* one development card, explained, with its Play button when it's live */
+    const t = modal.type;
+    const cards = g.devHands[actor].filter((c) => !c.used && c.type === t);
+    const live = cards.find((c) => devPlayableNow(g, actor, c));
+    const idx = live ? g.devHands[actor].indexOf(live) : -1;
+    const why = live ? "" : t === "vp" ? "" : g.turn !== actor ? "Wait for your turn."
+      : g.devPlayed ? "You've already played a development card this turn."
+      : cards.length && cards.every((c) => c.turn >= g.turnNo) ? "Bought this turn — playable from your next turn."
+      : g.phase === "roll" ? "Roll first — only a knight can be played before the dice." : "Not right now.";
+    return (
+      <Sheet title={DEV_LABEL[t]} onClose={close}
+        footer={t === "vp" ? null : <Btn tone="go" disabled={!live} style={{ flex: 1 }} onClick={() => {
+          if (t === "plenty") return setModal({ k: "plenty", idx });
+          if (t === "monopoly") return setModal({ k: "monopoly", idx });
+          apply((d) => playDev(d, actor, idx, null)); close();
+        }}>{live ? `Play ${DEV_LABEL[t].toLowerCase()}` : "Can't play it now"}</Btn>}>
+        <div title="dev-card-sheet" style={{ display: "flex", gap: 14, alignItems: "center" }}>
+          <DevIcon type={t} size={78} />
+          <div>
+            <div style={{ fontSize: 15, lineHeight: 1.5 }}>{DEV_TEXT[t]}</div>
+            <div style={{ marginTop: 6, color: C.parchDim, fontSize: 13, lineHeight: 1.5 }}>{DEV_WHEN[t]}</div>
+            <div style={{ marginTop: 6, color: C.parchDim, fontSize: 13 }}>You hold {cards.length}.</div>
+          </div>
+        </div>
+        {live && t === "knight" && g.phase === "roll" && (
+          <div style={{ marginTop: 10, color: C.gold, fontSize: 13, lineHeight: 1.5 }}>
+            You haven't rolled yet. Playing it now moves the robber before the dice — handy if it's sitting on your hex.
+          </div>
+        )}
+        {why && <div style={{ marginTop: 10, color: C.rust, fontSize: 13 }}>{why}</div>}
       </Sheet>
     );
   }

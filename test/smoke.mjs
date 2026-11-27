@@ -1115,6 +1115,19 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       await wait(K, (x) => !!x.document.querySelector('[title="trophy-cabinet-full"]'), 3000);
       const cab1 = (K.document.querySelector('[title="trophy-cabinet-full"]') || {}).textContent || "";
       check("another player's record shows their trophy cabinet", /trophy cabinet — 1 🏆/.test(cab1) && cab1.includes("×1"));
+      // a cup in the cabinet can be tapped: the guide says what the cups are,
+      // how this one is won and who holds it, and Back returns to the record
+      tap(K, K.document.querySelector('[title="cup-tile-0"]'));
+      await wait(K, (x) => !!x.document.querySelector('[title="cups-guide"]'), 3000);
+      const guide = (K.document.querySelector('[title="cups-guide"]') || {}).textContent || "";
+      check("tapping a cup explains the cups and how each is won",
+        guide.includes("Every 3rd game") && guide.includes("Collect the most resource cards")
+        && guide.includes("Play the most knight cards") && guide.includes("Held by " + cupG.n[1])
+        && K.document.querySelectorAll('[title^="cup-info-"]').length === 6);
+      click(K, "Back");
+      await wait(K, (x) => !!x.document.querySelector('[title="trophy-cabinet-full"]'), 3000);
+      check("the cup guide goes back to the record it was opened from",
+        !!K.document.querySelector('[title="trophy-cabinet-full"]') && !K.document.querySelector('[title="cups-guide"]'));
       click(K, "×"); await sleep(150);
       tap(K, K.document.querySelector('[title="Your record"]'));
       await wait(K, (x) => !!x.document.querySelector('[title="colour-8"]'), 3000);
@@ -1302,6 +1315,27 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       check("nobody's cards are touched when the new deck appears",
         JSON.stringify(after.dh[0].slice(0, 2)) === JSON.stringify(held[0]) && after.lg.some((m) => m.includes("fresh deck")));
       check("the fresh deck is a full one", [14, 5, 2, 2, 2].every((n, k) => (after.dd.match(new RegExp(String(k), "g")) || []).length === n));
+    }
+    // development cards have their own symbols under the hand, and a knight
+    // that can be played before the roll is flagged right beside the dice
+    {
+      await put("KNGT", { ...s0, c: "KNGT", q: 1, ph: 2, tu: 0, tn: 5, dh: [[[0, 1, 0], [1, 1, 0], [3, 1, 0]], []] });
+      const W = boot(BASE + "#g=KNGT", { "harbor-tok-KNGT": tok0 }, DBG);
+      await wait(W, (x) => !!x.document.querySelector('[title="knight-first"]'), 8000);
+      const q = (t) => W.document.querySelector(`[title="${t}"]`);
+      check("each development card in hand shows its own symbol",
+        ["dev-knight", "dev-vp", "dev-plenty"].every((t) => q(t) && q(t).querySelector("svg")) && !q("dev-road"));
+      check("before the roll only the knight is lit, next to the dice",
+        !!q("knight-first") && q("dev-knight").className === "hb-urgent" && q("dev-plenty").className !== "hb-urgent");
+      tap(W, q("dev-plenty"));
+      await wait(W, (x) => !!x.document.querySelector('[title="dev-card-sheet"]'), 3000);
+      check("a card that can't be played yet says why", W.document.body.textContent.includes("only a knight can be played before the dice"));
+      click(W, "×"); await sleep(150);
+      tap(W, q("knight-first"));
+      await wait(W, (x) => !!x.document.querySelector('[title="dev-card-sheet"]'), 3000);
+      click(W, "Play knight");
+      check("the knight can be played before rolling from that prompt",
+        await waitState("KNGT", (o) => o.ph === 5 && o.dh[0][0][2] === 1, 4000));
     }
     check("the masters rule survives the round trip", (await decodeState("MSON")).ru[3] === 1 && (await decodeState("MSOF")).ru.length === 3);
   }
