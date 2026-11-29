@@ -3263,6 +3263,8 @@ export default function App() {
                 {g.wins?.[i] ? ` · ★${g.wins[i]}` : ""}
                 {(() => { const t = (g.trophies?.[i] || []).reduce((a, b) => a + b, 0); return t ? ` · 🏆${t}` : ""; })()}
               </div>
+              <div title="gained-line" style={{ fontSize: 10, color: C.parchDim, fontFamily: dispFont, letterSpacing: ".06em" }}>
+                +{g.stats?.[i]?.[0] || 0} gained</div>
             </div>
           ))}
         </div>
@@ -3394,7 +3396,7 @@ export default function App() {
                 onClick={() => apply((d) => rollDice(d))}>Roll the dice</Btn>
               {/* a knight is the one card you may play before the dice — easy to miss */}
               {g.devHands[actor].some(devPlayable) && (
-                <button title="knight-first" className="hb-urgent" onClick={() => setModal({ k: "devcard", type: "knight" })}
+                <button title="knight-first" className="hb-urgent" onClick={() => { const el = document.querySelector('[title="knight-list"]'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); }}
                   style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, background: "rgba(224,164,55,.16)",
                     border: `1px solid ${C.gold}`, color: C.gold, borderRadius: 5, padding: "6px 9px", cursor: "pointer",
                     fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", textAlign: "left", lineHeight: 1.25 }}>
@@ -3490,7 +3492,7 @@ export default function App() {
                 const ready = mineOf.some(devPlayable);
                 return (
                   <button key={t} title={`dev-${t}`} className={ready ? "hb-urgent" : undefined}
-                    onClick={() => setModal({ k: "devcard", type: t })} style={{ display: "flex", alignItems: "center", gap: 5,
+                    onClick={() => (extended ? setModal({ k: "devcard", type: t }) : setTab("cards"))} style={{ display: "flex", alignItems: "center", gap: 5,
                     background: ready ? "rgba(224,164,55,.16)" : "rgba(255,255,255,.03)",
                     border: `1px solid ${ready ? C.gold : C.line}`, color: ready ? C.gold : C.parchDim,
                     borderRadius: 5, padding: "4px 8px 4px 5px", fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em",
@@ -3745,7 +3747,7 @@ export default function App() {
         )}
 
         {myTurn && g.phase === "roll" && g.devHands[actor].some(devPlayable) && (
-          <div style={{ marginTop: 12 }}>
+          <div title="knight-list" style={{ marginTop: 12 }}>
             <Eyebrow>You may play a knight before rolling</Eyebrow>
             <DevList g={g} actor={actor} devPlayable={devPlayable} apply={apply} setModal={setModal} />
           </div>
@@ -3768,13 +3770,8 @@ function DevList({ g, actor, devPlayable, apply, setModal }) {
         const ok = devPlayable(c);
         return (
           <div key={i} style={{ border: `1px solid ${C.line}`, borderRadius: 6, padding: "10px 12px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-              <DevIcon type={c.type} size={34} />
-              <div>
-                <div style={{ fontFamily: dispFont, fontSize: 14, letterSpacing: ".1em", textTransform: "uppercase" }}>{DEV_LABEL[c.type]}</div>
-                <div style={{ color: C.parchDim, fontSize: 13, marginTop: 3 }}>{DEV_TEXT[c.type]}</div>
-              </div>
-            </div>
+            <div style={{ fontFamily: dispFont, fontSize: 14, letterSpacing: ".1em", textTransform: "uppercase" }}>{DEV_LABEL[c.type]}</div>
+            <div style={{ color: C.parchDim, fontSize: 13, margin: "3px 0 8px" }}>{DEV_TEXT[c.type]}</div>
             {c.type !== "vp" && (
               <Btn disabled={!ok} onClick={() => {
                 if (c.type === "plenty") return setModal({ k: "plenty", idx });
@@ -4213,6 +4210,21 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
                 </div>
               ))}
             </div>
+            <div title="gained-table" style={{ marginTop: 12, borderTop: `1px solid ${C.line}`, paddingTop: 8 }}>
+              <Eyebrow>Resources gained this game</Eyebrow>
+              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                {g.players.map((p, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ width: 9, height: 9, borderRadius: 2, background: swatchBg(p.color) }} />
+                    <span style={{ flex: 1, fontSize: 13, color: C.parch }}>{p.name}</span>
+                    <span style={{ fontFamily: dispFont, fontSize: 14, color: C.gold }}>{g.stats?.[i]?.[0] || 0}</span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginTop: 4, color: C.parchDim, fontSize: 12, lineHeight: 1.5 }}>
+                Cards the dice paid out (gold included). Steals, trades and bank deals don't count — that's what the Harvest Cup measures.
+              </div>
+            </div>
             <div style={{ marginTop: 12, borderTop: `1px solid ${C.line}`, paddingTop: 8 }}>
               <Eyebrow>Sevens rolled this game</Eyebrow>
               <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -4267,6 +4279,7 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
         {mapOf(g).ships && rowLine("Ships at sea", `${countOwned(g, who, "ship")} of ${LIMIT.ship}`)}
         {mapOf(g).ships && rowLine("Islands settled", `${islandsSettled(g, who)} · +${2 * islandsSettled(g, who)} points`)}
         {rowLine(mapOf(g).ships ? "Longest trade route" : "Longest road", `${g.roadLen[who]} segment${g.roadLen[who] === 1 ? "" : "s"}${g.longestRoad === who ? " · holds Longest Road" : ""}`)}
+        {rowLine("Gained from the dice", `${g.stats?.[who]?.[0] || 0} cards · stolen ${g.stats?.[who]?.[1] || 0}`)}
         {rowLine("Cards in hand", `${handTotal(g.hands[who])} resource · ${g.devHands[who].filter((c) => !c.used).length} dev`)}
         {(g.wins?.[who] || 0) > 0 && rowLine("Series wins", g.wins[who])}
         {mine && g.devHands[who].filter((c) => !c.used).length > 0 &&

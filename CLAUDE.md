@@ -152,11 +152,17 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
   re-uploads. `dp` is already the dev-card-played flag — don't reuse it.
 
 - **Dev cards have their own faces (`DevIcon`) and one rule for "playable
-  now" (`devPlayableNow`).** The hand's `dev-row` lights a card the same way
-  the port row lights a port, and `knight-first` sits beside the Roll button
-  whenever a knight can go before the dice. Both open the `devcard` sheet,
-  which is where a card is actually played — keep that one confirm step.
-  The cup guide (`k: "cups"`) reads each cup's `how` text from `CUPS`.
+  now" (`devPlayableNow`).** The hand's `dev-row` lights a card the way the
+  port row lights a port. Playing is still the old flow — the Cards tab's
+  Play buttons — and the tap-to-explain `devcard` sheet only opens from a
+  symbol in extended view (per-phone, defaults on). `knight-first` beside
+  Roll is a reminder only: it scrolls to the "You may play a knight before
+  rolling" list; it never plays anything itself. The cup guide (`k: "cups"`)
+  reads each cup's `how` text from `CUPS`.
+- **"Gained" is dice production only** (`stats[i][0]`, gold included).
+  Steals are `stats[i][1]` and never count toward it, so the Harvest Cup
+  can't be won by robbing. Every tile, the Rolls sheet and each record show
+  it, since it's public.
 
 ## Rules coverage
 
