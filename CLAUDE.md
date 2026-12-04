@@ -164,6 +164,14 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
   can't be won by robbing. Every tile, the Rolls sheet and each record show
   it, since it's public.
 
+- **An outdated phone can't take a seat, and that looked like "the seat
+  buttons don't work".** A Home Screen app is resumed from memory for days,
+  so after a deploy it is older than any game a refreshed phone creates, and
+  every write is refused. The refresh bar (`OutdatedBar`) is on the seat
+  picker, lobby and board, and the app reloads itself (see Deploying). Every
+  server call also goes through `fetchT`, which times out — a request that
+  never settled used to hold `apply`'s one-at-a-time lock forever.
+
 ## Rules coverage
 
 Full ruleset: snake-draft setup, production with the official bank-shortage
@@ -203,7 +211,11 @@ never takes the site down.
 
 Live at: catan-production-f877.up.railway.app
 
-Remember to hard-refresh on mobile after a deploy; `Cache-Control` is 5 minutes.
+Phones update themselves: the page is served `no-cache` with an ETag, and
+on open and on every return to the foreground the app asks `/api/build` for
+the server's build stamp and reloads once if it is behind (`refreshIfStale`).
+Phones still running a build from before 2026-12-01 don't have that code and
+need one manual refresh (Home Screen app: swipe it away and reopen).
 
 ## Known open items
 

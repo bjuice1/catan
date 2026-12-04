@@ -684,6 +684,33 @@ const APP_V = (typeof window !== "undefined" && window.HARBOR_APP_V) ||
   (typeof __APP_V__ !== "undefined" ? __APP_V__ : 0);
 const clientOutdated = (g) => (g.appV || 0) > APP_V;
 
+/* A phone left open (above all a Home Screen app, which iOS resumes from
+   memory for days) keeps running whatever build it loaded, and an old build
+   can't write to a game a newer one has touched — it sat on the seat screen
+   with every tap refused. So the page asks the server which build is current
+   and reloads itself when it is behind. One try per build, so a cache that
+   keeps handing back the old page can't loop it. */
+async function refreshIfStale() {
+  try {
+    const r = await fetchT(new URL("/api/build", window.location.href).toString(), { cache: "no-store" }, 8000);
+    if (!r.ok) return false;
+    const v = (await r.json()).v || 0;
+    if (!(v > APP_V)) return false;
+    if (window.sessionStorage.getItem("harbor-reloaded") === String(v)) return false;
+    window.sessionStorage.setItem("harbor-reloaded", String(v));
+    (window.HARBOR_RELOAD || (() => window.location.reload()))();
+    return true;
+  } catch { return false; }
+}
+/* fetch that gives up: a request that never settles used to hold the
+   one-move-at-a-time lock forever, and every later tap did nothing */
+function fetchT(url, opts, ms = 12000) {
+  if (typeof AbortController === "undefined") return fetch(url, opts);
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  return fetch(url, { ...(opts || {}), signal: c.signal }).finally(() => clearTimeout(t));
+}
+
 const say = (g, m) => { g.log.push({ t: Date.now(), m }); if (g.log.length > 120) g.log = g.log.slice(-120); };
 const pname = (g, i) => g.players[i]?.name ?? "?";
 
@@ -1536,7 +1563,7 @@ function cachedBlob(code) {
 
 async function serverGet(code) {
   try {
-    const r = await fetch(apiUrl(code));
+    const r = await fetchT(apiUrl(code));
     if (!r.ok) return null;
     const j = await r.json();
     if (typeof j.blob !== "string" || !j.blob) return null; // e.g. {unchanged:true}
@@ -1550,7 +1577,7 @@ async function restoreGame(code) {
   const c = cachedBlob(code);
   if (!c) return null;
   try {
-    await fetch(apiUrl(code), {
+    await fetchT(apiUrl(code), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ v: c.v, blob: c.blob }),
@@ -1584,7 +1611,7 @@ async function serverPut(g, by) {
     ...chatMeta(g),
   };
   try {
-    const r = await fetch(apiUrl(g.code), {
+    const r = await fetchT(apiUrl(g.code), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ v: g.seq || 0, blob, meta }),
@@ -1807,6 +1834,19 @@ const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Oswald:wght
 const dispFont = "'Oswald', 'Helvetica Neue', sans-serif";
 const bodyFont = "'Spectral', Georgia, serif";
 
+/* outdated shell: read-only until refreshed. Shown on every screen a game
+   can be on — the seat picker once had no way out at all. */
+function OutdatedBar({ flush }) {
+  return (
+    <div title="outdated-bar" style={{ padding: "10px 14px", background: "rgba(164,85,61,.25)", display: "flex", alignItems: "center", gap: 10,
+      ...(flush ? { borderBottom: "1px solid #a4553d" } : { border: "1px solid #a4553d", borderRadius: 6, marginTop: 14 }) }}>
+      <span style={{ flex: 1, fontSize: 13, lineHeight: 1.4 }}>
+        Someone's playing on a newer Harbor. Refresh to catch up — until then this phone can only watch.
+      </span>
+      <Btn tone="go" onClick={() => (window.HARBOR_RELOAD || (() => window.location.reload()))()} style={{ padding: "8px 12px", fontSize: 12 }}>Refresh</Btn>
+    </div>
+  );
+}
 function Btn({ children, onClick, disabled, tone = "plain", style, title }) {
   const tones = {
     plain: { bg: "rgba(255,255,255,.06)", fg: C.parch, bd: C.line },
@@ -2297,6 +2337,7 @@ export default function App() {
   const [spectate, setSpectate] = useState(false);
   const [, setSawTick] = useState(0); // re-render once the "last game" card is dismissed
   const [claimName, setClaimName] = useState("");
+  const [joining, setJoining] = useState(null); // the seat a claim is in flight for
   const [joinCode, setJoinCode] = useState("");
   const [rejoinSel, setRejoinSel] = useState(null);
   const [rejoinWord, setRejoinWord] = useState("");
@@ -2379,6 +2420,16 @@ export default function App() {
       return true;
     } catch { setNote("Game " + code + " couldn't be read from the server."); return false; }
   };
+
+  /* stay current: on open and every time the app comes back to the front */
+  useEffect(() => {
+    refreshIfStale();
+    const onShow = () => { if (document.visibilityState === "visible") refreshIfStale(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, []);
+  const behind = !!g && clientOutdated(g);
+  useEffect(() => { if (behind) refreshIfStale(); }, [behind]);
 
   /* load from the URL — either a join code or a legacy pass-the-phone blob */
   useEffect(() => {
@@ -2655,7 +2706,7 @@ export default function App() {
         if (!cur || cur.code !== code) return;
         let res = null, missing = false;
         try {
-          const r = await fetch(apiUrl(code) + "?since=" + (cur.seq || 0));
+          const r = await fetchT(apiUrl(code) + "?since=" + (cur.seq || 0), undefined, 40000);
           if (r.status === 404) missing = true;
           else if (r.ok) res = await r.json();
         } catch { /* offline — retry after the delay */ }
@@ -2813,6 +2864,7 @@ export default function App() {
   /* ---- claim a seat ---- */
   const claim = async (i) => {
     const nm = claimName.trim().slice(0, 14);
+    setJoining(i);
     const ok = await apply((d) => {
       if (d.players[i].claimed) return false;
       d.players[i].claimed = true;
@@ -2821,6 +2873,7 @@ export default function App() {
       say(d, `${d.players[i].name} joined the game.`);
       if (d.phase === "lobby" && d.players.every((p) => p.claimed)) startLobby(d, false);
     });
+    setJoining(null);
     if (ok) { rememberSeat(gRef.current.code, i); rememberGame(gRef.current.code); setSeat(i); }
     else setNote((n) => n || "That seat was just taken — pick another.");
   };
@@ -2832,10 +2885,12 @@ export default function App() {
       setNote("That's not " + p.name + "'s secret word.");
       return;
     }
+    setJoining(i);
     const ok = await apply((d) => {
       d.players[i].tok = makeTok(d.code);
       say(d, `${d.players[i].name} rejoined from another phone.`);
     });
+    setJoining(null);
     if (ok) { rememberSeat(gRef.current.code, i); rememberGame(gRef.current.code); setSeat(i); }
   };
 
@@ -2973,6 +3028,8 @@ export default function App() {
         <div style={{ maxWidth: 520, margin: "0 auto" }}>
           <div style={{ fontFamily: dispFont, fontWeight: 300, fontSize: 44, letterSpacing: ".26em", lineHeight: 1 }}>HARBOR</div>
           <div style={{ color: C.parchDim, marginTop: 10, fontSize: 15 }}>{g.arena?.name ? `${g.arena.name} · game ${g.code}` : `Game ${g.code}`} — pick your seat.</div>
+          {clientOutdated(g) && <OutdatedBar />}
+          {note && <div title="seat-note" style={{ marginTop: 14, color: "#f0b9a8", lineHeight: 1.5, border: "1px solid #7a3527", borderRadius: 6, padding: "9px 11px" }}>{note}</div>}
           <div style={{ marginTop: 20, border: `1px solid ${C.line}`, borderRadius: 8, padding: 16, background: C.panel }}>
             <Eyebrow>Your name</Eyebrow>
             <input value={claimName} placeholder="Your name"
@@ -2983,10 +3040,10 @@ export default function App() {
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {g.players.map((p, i) => (
                 <React.Fragment key={i}>
-                  <Btn tone={rejoinSel === i ? "go" : "plain"}
+                  <Btn tone={rejoinSel === i ? "go" : "plain"} disabled={joining != null}
                     onClick={() => (p.claimed ? setRejoinSel(rejoinSel === i ? null : i) : claim(i))}>
                     <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: swatchBg(p.color), marginRight: 8 }} />
-                    {p.claimed ? `${p.name} — taken · rejoin?` : `Take this seat${p.name.startsWith("Player ") ? "" : ` (${p.name})`}`}
+                    {joining === i ? "Joining…" : p.claimed ? `${p.name} — taken · rejoin?` : `Take this seat${p.name.startsWith("Player ") ? "" : ` (${p.name})`}`}
                   </Btn>
                   {rejoinSel === i && (
                     <div style={{ border: `1px solid ${C.line}`, borderRadius: 6, padding: 12 }}>
@@ -3010,7 +3067,6 @@ export default function App() {
               ))}
             </div>
           </div>
-          {note && <div style={{ marginTop: 16, color: "#f0b9a8", lineHeight: 1.5 }}>{note}</div>}
           <Btn onClick={() => setSpectate(true)} style={{ width: "100%", marginTop: 14 }}>
             Just watch this game
           </Btn>
@@ -3046,6 +3102,7 @@ export default function App() {
           <div style={{ color: C.gold, marginTop: 6, fontSize: 13, fontFamily: dispFont, letterSpacing: ".1em", textTransform: "uppercase" }}>
             {rulesLine(g.rules)}{mapLine(g)}
           </div>
+          {clientOutdated(g) && <OutdatedBar />}
           <div style={{ marginTop: 20, border: `1px solid ${C.line}`, borderRadius: 8, padding: 16, background: C.panel }}>
             <Eyebrow>Game lobby — {aboard} of {g.players.length} aboard</Eyebrow>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -3194,15 +3251,7 @@ export default function App() {
       <style>{FONTS}</style>
 
       {/* outdated shell: read-only until refreshed */}
-      {clientOutdated(g) && (
-        <div style={{ padding: "10px 14px", background: "rgba(164,85,61,.25)", borderBottom: `1px solid #a4553d`,
-          display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ flex: 1, fontSize: 13, lineHeight: 1.4 }}>
-            Someone's playing on a newer Harbor. Refresh to catch up — until then this phone can only watch.
-          </span>
-          <Btn tone="go" onClick={() => window.location.reload()} style={{ padding: "8px 12px", fontSize: 12 }}>Refresh</Btn>
-        </div>
-      )}
+      {clientOutdated(g) && <OutdatedBar flush />}
 
       {/* header */}
       <div style={{ padding: "12px 14px 8px", borderBottom: `1px solid ${C.line}` }}>

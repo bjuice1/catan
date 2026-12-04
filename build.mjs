@@ -3,13 +3,14 @@
 import * as esbuild from "esbuild";
 import { writeFileSync } from "fs";
 
+const stamp = Date.now();
 const result = await esbuild.build({
   entryPoints: ["src/main.jsx"],
   bundle: true,
   minify: true,
   format: "iife",
   loader: { ".jsx": "jsx" },
-  define: { "process.env.NODE_ENV": '"production"', __APP_V__: String(Date.now()) },
+  define: { "process.env.NODE_ENV": '"production"', __APP_V__: String(stamp) },
   write: false,
   outfile: "bundle.js",
 });
@@ -28,6 +29,7 @@ const html = `<!DOCTYPE html>
 <meta name="apple-mobile-web-app-title" content="Harbor">
 <meta name="theme-color" content="#061419">
 <meta name="robots" content="noindex, nofollow">
+<meta name="harbor-build" content="${stamp}">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta property="og:title" content="Harbor">

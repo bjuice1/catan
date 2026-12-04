@@ -84,6 +84,8 @@ function boot(url, seedStorage, globals) {
     TextDecoder: globalThis.TextDecoder,
   });
   w.fetch = (u, o) => globalThis.fetch(u, o);
+  w.AbortController = globalThis.AbortController; // node's fetch wants its own signals
+  w.HARBOR_RELOAD = () => { w.__reloads = (w.__reloads || 0) + 1; }; // jsdom can't reload
   w.HARBOR_POLL_MS = 120;
   w.HARBOR_DEPUTY_MS = 250;
   w.btoa = (s) => Buffer.from(s, "binary").toString("base64");
@@ -404,6 +406,19 @@ check("3:1 ports wear the rainbow ring", phones.every((w) => H(w).includes('clas
   const OLD = boot(joinLink, storage, { HARBOR_APP_V: 1 }); // a phone running ancient code
   const warned = await wait(OLD, (x) => H(x).includes("newer Harbor"), 5000);
   check("an outdated phone sees the refresh banner", warned);
+  check("an outdated phone reloads itself to catch up, once", OLD.__reloads === 1);
+  // the same phone arriving fresh, with no seat: the seat screen used to
+  // refuse every tap and offer no way to refresh
+  const NEWBIE = boot(joinLink, null, { HARBOR_APP_V: 1 });
+  await wait(NEWBIE, (x) => H(x).includes("pick your seat"), 5000);
+  const bar = NEWBIE.document.querySelector('[title="outdated-bar"]');
+  check("an outdated phone on the seat screen is told to refresh, with a button",
+    !!bar && [...bar.querySelectorAll("button")].some((b) => b.textContent.trim() === "Refresh") && NEWBIE.__reloads === 1);
+  const build = await (await fetch(BASE + "api/build")).json();
+  const page = await fetch(BASE);
+  const again = await fetch(BASE, { headers: { "If-None-Match": page.headers.get("etag") } });
+  check("the server names its build and never lets the page go stale",
+    build.v > 0 && page.headers.get("cache-control") === "no-cache" && again.status === 304);
   const fresh = boot(joinLink, storage);
   const clean = await wait(fresh, (x) => H(x).includes("<svg"), 5000);
   check("a current phone sees no version warning", clean && !H(fresh).includes("newer Harbor"));

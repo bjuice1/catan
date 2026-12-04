@@ -14,6 +14,9 @@ import { gunzipSync } from "zlib";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (f) => fs.readFileSync(path.join(__dirname, f));
 const html = read("index.html");
+/* the build stamp build.mjs wrote into the page: phones ask for it to learn
+   that a newer Harbor is out and reload themselves */
+const BUILD = Number((html.toString().match(/name="harbor-build" content="(\d+)"/) || [])[1]) || 0;
 const statics = {
   "/manifest.webmanifest": { body: read("manifest.webmanifest"), type: "application/manifest+json" },
   "/sw.js": { body: read("sw.js"), type: "text/javascript", noCache: true },
@@ -190,6 +193,7 @@ function flushWaiters(code) {
 
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://harbor.local");
+  if (u.pathname === "/api/build") return json(res, 200, { v: BUILD });
   const m = u.pathname.match(/^\/api\/g\/([A-Z0-9]{4,8})$/);
   if (m) {
     const code = m[1];
@@ -400,9 +404,14 @@ http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": st.type, "Cache-Control": st.noCache ? "no-cache" : "public, max-age=86400" });
     return res.end(st.body);
   }
+  /* always revalidate: a five-minute cache used to hand out the old app
+     right after a deploy, and an old app can't join a newer game */
+  const etag = `"b${BUILD}"`;
+  if (req.headers["if-none-match"] === etag) { res.writeHead(304, { ETag: etag, "Cache-Control": "no-cache" }); return res.end(); }
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "public, max-age=300",
+    "Cache-Control": "no-cache",
+    ETag: etag,
   });
   res.end(html);
 }).listen(port, () => console.log("Harbor listening on " + port));
