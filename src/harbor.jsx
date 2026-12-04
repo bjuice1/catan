@@ -3167,6 +3167,15 @@ export default function App() {
   const myPorts = actor != null ? [...portsFor(g, actor)].sort((a, b) => (a === "any") - (b === "any")) : [];
   /* before rolling, only a knight may be played; one dev card per turn */
   const devPlayable = (c) => devPlayableNow(g, actor, c);
+  /* play the first live card of this type straight from its symbol; the two
+     that need a choice open their picker, which is its own confirm */
+  const playDevType = (t) => {
+    const idx = g.devHands[actor].findIndex((c) => c.type === t && devPlayable(c));
+    if (idx < 0) return false;
+    if (t === "plenty" || t === "monopoly") setModal({ k: t, idx });
+    else apply((d) => playDev(d, actor, idx, null));
+    return true;
+  };
   /* can this be built right now: affordable (or free roads), pieces left,
      and somewhere legal to put it */
   const canDo = (k) => {
@@ -3445,11 +3454,11 @@ export default function App() {
                 onClick={() => apply((d) => rollDice(d))}>Roll the dice</Btn>
               {/* a knight is the one card you may play before the dice — easy to miss */}
               {g.devHands[actor].some(devPlayable) && (
-                <button title="knight-first" className="hb-urgent" onClick={() => { const el = document.querySelector('[title="knight-list"]'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); }}
+                <button title="knight-first" className="hb-urgent" onClick={() => playDevType("knight")}
                   style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, background: "rgba(224,164,55,.16)",
                     border: `1px solid ${C.gold}`, color: C.gold, borderRadius: 5, padding: "6px 9px", cursor: "pointer",
                     fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", textAlign: "left", lineHeight: 1.25 }}>
-                  <DevIcon type="knight" size={30} /><span>Knight<br />first?</span></button>
+                  <DevIcon type="knight" size={30} /><span>Play<br />knight</span></button>
               )}
             </>
           ) : (
@@ -3541,7 +3550,7 @@ export default function App() {
                 const ready = mineOf.some(devPlayable);
                 return (
                   <button key={t} title={`dev-${t}`} className={ready ? "hb-urgent" : undefined}
-                    onClick={() => (extended ? setModal({ k: "devcard", type: t }) : setTab("cards"))} style={{ display: "flex", alignItems: "center", gap: 5,
+                    onClick={() => { if (!playDevType(t)) { if (extended) setModal({ k: "devcard", type: t }); else setTab("cards"); } }} style={{ display: "flex", alignItems: "center", gap: 5,
                     background: ready ? "rgba(224,164,55,.16)" : "rgba(255,255,255,.03)",
                     border: `1px solid ${ready ? C.gold : C.line}`, color: ready ? C.gold : C.parchDim,
                     borderRadius: 5, padding: "4px 8px 4px 5px", fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em",

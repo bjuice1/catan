@@ -1346,13 +1346,10 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       await wait(W, (x) => !!x.document.querySelector('[title="dev-card-sheet"]'), 3000);
       check("a card that can't be played yet says why", W.document.body.textContent.includes("only a knight can be played before the dice"));
       click(W, "×"); await sleep(150);
-      // the reminder only points at the old Play list; playing is still a button there
-      tap(W, q("knight-first"));
       check("every tile shows what that player has gained", W.document.querySelectorAll('[title="gained-line"]').length === 2
         && /^\+\d+ gained$/.test(q("gained-line").textContent));
-      const knightList = q("knight-list");
-      check("the knight reminder leads to the old Play list", !!knightList && knightList.textContent.includes("Move the robber"));
-      click(W, "Play");
+      // one tap on the reminder plays the knight — no trip down to the card list
+      tap(W, q("knight-first"));
       check("the knight can be played before rolling from that prompt",
         await waitState("KNGT", (o) => o.ph === 5 && o.dh[0][0][2] === 1, 4000));
     }

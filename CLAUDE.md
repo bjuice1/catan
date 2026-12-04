@@ -153,11 +153,12 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
 
 - **Dev cards have their own faces (`DevIcon`) and one rule for "playable
   now" (`devPlayableNow`).** The hand's `dev-row` lights a card the way the
-  port row lights a port. Playing is still the old flow — the Cards tab's
-  Play buttons — and the tap-to-explain `devcard` sheet only opens from a
-  symbol in extended view (per-phone, defaults on). `knight-first` beside
-  Roll is a reminder only: it scrolls to the "You may play a knight before
-  rolling" list; it never plays anything itself. The cup guide (`k: "cups"`)
+  port row lights a port. A lit symbol plays its card in one tap
+  (`playDevType`) — the user asked for no confirm here; year of plenty and
+  monopoly open their pickers instead. A symbol that can't be played opens
+  the explaining `devcard` sheet in extended view, or the Cards tab
+  otherwise. `knight-first` beside Roll plays the knight the same way,
+  before the dice. The cup guide (`k: "cups"`)
   reads each cup's `how` text from `CUPS`.
 - **"Gained" is dice production only** (`stats[i][0]`, gold included).
   Steals are `stats[i][1]` and never count toward it, so the Harvest Cup
