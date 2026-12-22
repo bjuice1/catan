@@ -79,6 +79,15 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
   name), `wins`, `history` and `rules` are copied forward by `makeRematch`;
   nothing else ties the games together. Pre-arena blobs have no `ar` and get
   an id at their next rematch or rename — never backfill or rewrite them.
+- **A newcomer joins an arena at a rematch, in a seat added at the END.**
+  Stars, trophies, series stats and history are all keyed by seat number,
+  so `makeRematch(prev, code, map, extra)` appends one open seat (max 4) and
+  leaves the game in the lobby until they claim it from the invite link;
+  they start from zero. Never insert or remove a seat in front of one with
+  games on the record: `veteranSeat` blocks kicking or removing those in the
+  lobby. History entries from before they joined don't list their seat
+  (`draftPos` is -1, drawn as "–").
+
 - **House rules change mid-game through `setRules`**, which refuses a win
   target someone already shows on the board (public score only — checking
   hidden point cards would leak them). It runs as a social action so a rules
@@ -150,6 +159,15 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
   chat-photo endpoint and caches the id per code, and only that id travels
   in the blob (`dph`). Albums burn with the game, so the next game simply
   re-uploads. `dp` is already the dev-card-played flag — don't reuse it.
+
+- **The turn screen is laid out for one thumb.** A rail beside the board
+  (`thumb-rail`) holds Chat and, on your turn, the build pieces stacked
+  vertically (`quick-build`, same order as ever: road, ship, town, city,
+  dev, sacrifice). The dice bar (`turn-bar`) carries no instructions on your
+  own turn — just Trade (a sheet with bank and offer) and End turn. `harbor-hand` (local, like
+  `harbor-view`) mirrors the rail and the bar for a left thumb. The log has
+  no strip under the board any more, only its header button; the chat strip
+  lights up while something is unread. Last rolls shows four.
 
 - **Dev cards have their own faces (`DevIcon`) and one rule for "playable
   now" (`devPlayableNow`).** The hand's `dev-row` lights a card the way the

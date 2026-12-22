@@ -202,6 +202,7 @@ check("setup completes into the roll phase",
 
 // ---- turns: each phone acts on its own, server carries the moves ----
 let passes = 0, sevens = 0, discards = 0, robbers = 0, stripEnd = false, quickRow = false, simpleView = false;
+let railOk = false, barOk = false, handSide = false;
 let deputyTried = false, deputyWorked = false;
 let portRow = null, portGlow = null, portPreset = null;
 // the own-discard button is exactly "Discard N cards" — the deputy button
@@ -262,8 +263,26 @@ for (let t = 0; t < 35; t++) {
       const q = ender.document.querySelector('[title="quick-build"]');
       simpleView = !!q && q.querySelectorAll("svg").length === 4 && !H(ender).includes("1 brick · 1 lumber · 1 wool");
       tap(ender, ender.document.querySelector('[title="extended-view"]')); await sleep(80);
-      simpleView = simpleView && !ender.document.querySelector('[title="quick-build"] svg') && ender.localStorage.getItem("harbor-view") === "full";
+      simpleView = simpleView && H(ender).includes("1 brick · 1 lumber · 1 wool") && ender.localStorage.getItem("harbor-view") === "full";
     }
+    // one-handed play: the pieces stack vertically in a rail beside the board
+    // (with chat), the dice bar carries no instructions, just trades + End turn
+    const rail = ender.document.querySelector('[title="thumb-rail"]');
+    const q = ender.document.querySelector('[title="quick-build"]');
+    railOk = !!rail && !!q && rail.contains(q) && q.style.flexDirection === "column"
+      && q.querySelectorAll("svg").length === 4 && !!rail.querySelector('[title="rail-chat"]')
+      && H(ender).indexOf('title="thumb-rail"') < H(ender).indexOf("Your hand — ");
+    const bar = ender.document.querySelector('[title="turn-bar"]');
+    barOk = !!bar && !H(ender).includes("Build, trade, or end the turn")
+      && !!bar.querySelector('[title="bar-trade"]') && bar.querySelectorAll("button").length === 2 && /End turn$/.test(bar.textContent.trim());
+    // the hand toggle mirrors the rail and the bar for the other thumb, and sticks
+    tap(ender, ender.document.querySelector('[title="hand-side"]')); await sleep(80);
+    handSide = ender.document.querySelector('[title="turn-bar"]').style.flexDirection === "row-reverse"
+      && ender.document.querySelector('[title="thumb-rail"]').parentElement.style.flexDirection === "row-reverse"
+      && ender.localStorage.getItem("harbor-hand") === "left";
+    tap(ender, ender.document.querySelector('[title="hand-side"]')); await sleep(80);
+    handSide = handSide && ender.document.querySelector('[title="turn-bar"]').style.flexDirection === "row"
+      && ender.localStorage.getItem("harbor-hand") === "right";
   }
   // the port row under the hand: every button reads N:1, a lit one pulses and
   // opens the bank sheet with that resource already on the give side
@@ -294,8 +313,11 @@ for (let t = 0; t < 35; t++) {
   if (ender) { click(ender, "End turn"); passes++; await sleep(200); }
 }
 check("turns advance across phones", passes > 15);
-check("the quick-build row sits under the hand on the mover's phone", quickRow);
-check("extended view off shows piece icons instead of the cost rows, and the choice sticks", simpleView);
+check("the quick-build pieces show on the mover's phone", quickRow);
+check("extended view off hides the cost rows, and the choice sticks", simpleView);
+check("the build pieces stack vertically in a thumb rail beside the board, with chat", railOk);
+check("on your turn the dice bar is just Trade and End turn, no instructions", barOk);
+check("the hand toggle mirrors the rail and End turn for a left thumb, and sticks", handSide);
 check("End turn also sits in the dice strip", stripEnd);
 check("the port row under the hand lists each port as N:1", portRow !== false);
 check("a port only glows when the hand covers its rate", portGlow !== false);
@@ -426,6 +448,8 @@ check("3:1 ports wear the rainbow ring", phones.every((w) => H(w).includes('clas
 
 // ---- roll history travels through the codec and shows hot/cold ----
 check("recent rolls strip shows on a synced phone", H(phones[1]).includes("LAST ROLLS"));
+check("the recent rolls strip keeps to the last four",
+  ((H(phones[1]).match(/LAST ROLLS · ((?:<span[^>]*>\d+<\/span>)+)/) || [])[1] || "").split("</span>").length - 1 === 4);
 {
   click(phones[1], "Rolls");
   const opened = await wait(phones[1], (x) => H(x).includes("Hot and cold"));
@@ -905,8 +929,8 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
     const strip = Q.document.querySelector('[title="chat-strip"]');
     check("the latest chat message shows under the board on the other phone",
       !!strip && strip.textContent.includes("🦆") && /CHAT \d/.test(strip.textContent));
-    check("the latest log line shows under the board",
-      (Q.document.querySelector('[title="log-strip"]') || {}).textContent?.length > 10);
+    check("the log no longer takes a line under the board — it lives behind its button",
+      !Q.document.querySelector('[title="log-strip"]') && !!btn(Q, "Log"));
 
     // send a creature in this game too, so the rematch check below has
     // something that must NOT follow the crew into the next island
@@ -1155,6 +1179,54 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       click(K, "×");
       check("the ★ tally still counts the game winner, not the cup winner",
         !!g4 && g4.ws.split(",").map(Number)[0] === Number(newS.ws.split(",")[0]) + 1);
+    }
+
+    // a newcomer joins an arena that already has a record. The rematch opens
+    // one more seat at the END, waits in the lobby, and nobody's stars,
+    // trophies or history move; the new player starts from zero.
+    {
+      const addG = { ...newS, c: "ADDP", q: 1, gn: 3, w: 0, ph: 7, rm: "", st: [[3, 0, 0], [9, 0, 0]] };
+      const ablob = "z" + gzipSync(Buffer.from(JSON.stringify(addG))).toString("base64")
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      await fetch(BASE + "api/g/ADDP", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ v: 1, blob: ablob }) });
+      const A = boot(BASE + "#g=ADDP", { "harbor-seat-ADDP": "0" });
+      await wait(A, (x) => H(x).includes("WINS"), 8000);
+      const box = A.document.querySelector('[title="add-player"] input');
+      check("the rematch card offers to add a player", !!box);
+      if (box) tap(A, box);
+      await sleep(80);
+      click(A, "Rematch");
+      const lobbied = await wait(A, (x) => H(x).includes("Game lobby — 2 of 3 aboard"), 8000);
+      const addCode = (H(A).match(/game ([A-Z0-9]{4})/) || [])[1];
+      const lob = addCode && addCode !== "ADDP" ? await decodeState(addCode) : null;
+      check("a rematch with a new player waits in the lobby with one open seat",
+        lobbied && !!lob && lob.n.length === 3 && lob.cl.join("") === "110" && lob.gn === 4);
+      const wsOld = newS.ws.split(",").map(Number);
+      check("the crew's stars, trophies and history are untouched, the newcomer starts at zero",
+        !!lob && lob.ws === [wsOld[0] + 1, wsOld[1], 0].join(",")
+        && lob.tp?.[1]?.[0] === 1 && lob.tp?.[2]?.every((x) => x === 0)
+        && lob.hi.length === newS.hi.length + 1 && lob.ar[0] === addG.ar[0]);
+      check("a seat with games on the record can't be kicked from the lobby", !btn(A, "Kick"));
+      if (addCode) {
+        const N = boot(BASE + "#g=" + addCode);
+        await wait(N, (x) => H(x).includes("Take this seat"), 8000);
+        const nameBox = N.document.querySelector("input");
+        if (nameBox) setInput(N, nameBox, "Newbie");
+        await sleep(80);
+        tap(N, [...N.document.querySelectorAll("button")].find((b) => b.textContent.includes("Take this seat") && !b.disabled));
+        const started = await waitState(addCode, (o) => o.cl.join("") === "111" && o.ph !== 8, 8000);
+        const fin = await decodeState(addCode);
+        check("the newcomer takes the open seat and the island starts",
+          started && fin.n[2] === "Newbie" && fin.n[0] === addG.n[0] && fin.n[1] === addG.n[1]);
+        const onA = await wait(A, (x) => H(x).includes("<svg") && H(x).includes("Newbie"), 8000);
+        check("the crew's phone lands on the board with the newcomer aboard", onA && !H(A).includes("pick your seat"));
+        click(A, "Log");
+        await sleep(250);
+        check("the arena record still opens with a player who missed the early games",
+          H(A).includes("Draft-order record") && H(A).includes("–"));
+        click(A, "×");
+      }
     }
   }
 }

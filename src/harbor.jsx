@@ -636,13 +636,21 @@ const canShrink = () => {
 function myWord() {
   try { return (window.localStorage.getItem("harbor-mascot-word") || "").slice(0, WORD_MAX); } catch { return ""; }
 }
-/* extended view: the build tab's rows with costs and counts. Off, the quick
-   row's piece icons in your colour are all you get — a per-phone preference */
+/* extended view: the build tab's rows with costs and counts. Off, the thumb
+   rail's piece icons in your colour are all you get — a per-phone preference */
 function myExtended() {
   try { return window.localStorage.getItem("harbor-view") !== "simple"; } catch { return true; }
 }
 function rememberExtended(on) {
   try { window.localStorage.setItem("harbor-view", on ? "full" : "simple"); } catch { /* best effort */ }
+}
+/* which thumb plays: the build rail and End turn sit on that side of the
+   screen — a per-phone preference, like the view toggle */
+function myLefty() {
+  try { return window.localStorage.getItem("harbor-hand") === "left"; } catch { return false; }
+}
+function rememberLefty(on) {
+  try { window.localStorage.setItem("harbor-hand", on ? "left" : "right"); } catch { /* best effort */ }
 }
 function rememberMascot(kind, word) {
   try {
@@ -750,15 +758,19 @@ const resetLobbyOrder = (g) => {
   g.setupOrder = [...b, ...b.slice().reverse()];
   g.turn = 0;
 };
+/* a seat with games on the arena's record. Its stars, trophies and history
+   are keyed by seat number, so it can't be emptied or dropped — only a seat
+   added for a newcomer can. */
+const veteranSeat = (g, i) => (g.history || []).some((h) => h.o.includes(String(i)));
 function lobbyKick(g, i) {
   const p = g.players[i];
-  if (g.phase !== "lobby" || !p || !p.claimed) return false;
+  if (g.phase !== "lobby" || !p || !p.claimed || veteranSeat(g, i)) return false;
   say(g, `${p.name} was removed from the lobby.`);
   p.claimed = false; p.tok = ""; p.lock = ""; p.name = `Player ${i + 1}`;
   return g;
 }
 function lobbyRemoveSeat(g, i) {
-  if (g.phase !== "lobby" || g.players.length <= 2 || !g.players[i] || g.players[i].claimed) return false;
+  if (g.phase !== "lobby" || g.players.length <= 2 || !g.players[i] || g.players[i].claimed || veteranSeat(g, i)) return false;
   g.players.splice(i, 1); g.hands.splice(i, 1); g.devHands.splice(i, 1);
   g.knights.splice(i, 1); g.roadLen.splice(i, 1); g.stats.splice(i, 1); g.seriesStats.splice(i, 1);
   if (g.wins) g.wins.splice(i, 1);
@@ -866,8 +878,11 @@ const histEntry = (g) => {
     ...(g.map && g.map !== "classic" ? { m: g.map } : {}),
   };
 };
-/* same crew, fresh island — everyone is already seated, so it starts at once */
-function makeRematch(prev, code, mapId) {
+/* same crew, fresh island — everyone is already seated, so it starts at once.
+   With `extra`, one open seat is added at the END (so every seat number on
+   the record still means the same person) and the game waits in the lobby
+   for the newcomer, who starts the arena from zero. */
+function makeRematch(prev, code, mapId, extra) {
   const g = newGame(code, prev.players.map((p) => p.name), mapId || prev.map);
   g.hostTok = prev.hostTok;
   prev.players.forEach((p, i) => {
@@ -888,6 +903,7 @@ function makeRematch(prev, code, mapId) {
     [0, 1, 2].map((k) => (prev.seriesStats?.[i]?.[k] || 0) + (prev.stats?.[i]?.[k] || 0)));
   g.log = [{ t: Date.now(), m: `Rematch — game ${g.gameNo} of the series${g.map === "classic" ? "" : `, on ${MAPS[g.map].name} (first to ${g.rules.win})`}.` }];
   if (cupOf(g) >= 0) say(g, cupLine(g));
+  if (extra && lobbyAddSeat(g)) say(g, "A seat is open for a new player — send them the invite link.");
   startLobby(g, false);
   return g;
 }
@@ -2334,6 +2350,7 @@ export default function App() {
   const [myMap, setMyMap] = useState("classic");
   const [myMasters, setMyMasters] = useState(false);
   const [nextMap, setNextMap] = useState(null); // the island picked for the rematch; null = same again
+  const [nextExtra, setNextExtra] = useState(false); // the rematch opens one more seat for a newcomer
   const [spectate, setSpectate] = useState(false);
   const [, setSawTick] = useState(0); // re-render once the "last game" card is dismissed
   const [claimName, setClaimName] = useState("");
@@ -2347,6 +2364,7 @@ export default function App() {
   const [chatSeen, setChatSeen] = useState(0);
   const [mascotPick, setMascotPick] = useState(() => myMascot());
   const [extended, setExtended] = useState(() => myExtended());
+  const [lefty, setLefty] = useState(() => myLefty());
 
   /* remember how much of the chat this phone has read */
   useEffect(() => {
@@ -2836,6 +2854,7 @@ export default function App() {
     rememberGame(newCode);
     forgetGame(prev.code); // the finished game lives on inside the new one's series record
     setNextMap(null);
+    setNextExtra(false);
     setNote("");
     await loadByCode(newCode);
   };
@@ -2845,7 +2864,7 @@ export default function App() {
     if (prev.rematch) return joinRematch(prev.rematch);
     let fresh = null, r = null;
     for (let tries = 0; tries < 5; tries++) {
-      fresh = makeRematch(prev, makeCode4(), nextMap);
+      fresh = makeRematch(prev, makeCode4(), nextMap, nextExtra);
       fresh.seq = 1;
       r = await serverPut(fresh, seat);
       if (r.ok || !r.conflict) break; // conflict means the code is taken — reroll
@@ -3113,7 +3132,7 @@ export default function App() {
                   <span style={{ flex: 1, fontSize: 15, color: p.claimed ? C.parch : C.parchDim, fontStyle: p.claimed ? "normal" : "italic" }}>
                     {p.claimed ? `${p.name}${i === seat ? " (you)" : ""}` : "open seat — waiting…"}
                   </span>
-                  {isHost && p.claimed && i !== seat && (
+                  {isHost && p.claimed && i !== seat && !veteranSeat(g, i) && (
                     <Btn tone="warn" onClick={() => apply((d) => lobbyKick(d, i))} style={{ padding: "5px 10px", fontSize: 11 }}>Kick</Btn>
                   )}
                   {isHost && !p.claimed && g.players.length > 2 && (
@@ -3250,7 +3269,7 @@ export default function App() {
       case "discard": return "Waiting for the others to discard.";
       case "robber": return "Tap a hex to move the robber.";
       case "steal": return "Choose someone to rob.";
-      case "main": return "Build, trade, or end the turn.";
+      case "main": return "";
       default: return "";
     }
   })();
@@ -3271,11 +3290,6 @@ export default function App() {
             {!pushReady && (!pushSupported() || window.Notification.permission === "default") && (
               <Btn onClick={enablePush} style={{ padding: "5px 9px", fontSize: 11 }}>🔔</Btn>
             )}
-            <Btn onClick={() => setModal({ k: "chat" })} style={{ padding: "5px 9px", fontSize: 11 }}>
-              Chat{(g.chat?.length || 0) > chatSeen && (
-                <span title="chat-unread" style={{ color: C.gold, fontFamily: dispFont }}> {Math.min(40, (g.chat?.length || 0) - chatSeen)}</span>
-              )}
-            </Btn>
             <Btn onClick={() => setModal({ k: "rolls" })} style={{ padding: "5px 9px", fontSize: 11 }}>Rolls</Btn>
             <Btn onClick={() => setModal({ k: "log" })} style={{ padding: "5px 9px", fontSize: 11 }}>Log</Btn>
             <Btn onClick={share} style={{ padding: "5px 9px", fontSize: 11 }}>Invite</Btn>
@@ -3390,8 +3404,10 @@ export default function App() {
         </div>
       )}
 
-      <div style={{ position: "relative" }}>
-        <div className={shaking ? "hb-shake" : undefined} style={{ position: "relative" }}>
+      {/* the board, with a thumb rail down one side: chat always, and on your
+          turn everything you can build, stacked where one hand reaches it */}
+      <div style={{ position: "relative", display: "flex", flexDirection: lefty ? "row-reverse" : "row", alignItems: "stretch" }}>
+        <div className={shaking ? "hb-shake" : undefined} style={{ position: "relative", flex: 1, minWidth: 0 }}>
         <Board g={g} sel={effSel} onPick={onPick} pending={pendingValid ? pending : null} />
         {(duckFresh || quackedMe) && (
           <div className="hb-quack" style={{ position: "absolute", right: 10, bottom: 8, zIndex: 5,
@@ -3409,6 +3425,45 @@ export default function App() {
           </div>
         )}
       </div>
+        <div title="thumb-rail" style={{ width: 52, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end",
+          alignItems: "center", gap: 5, padding: "6px 0", background: "rgba(255,255,255,.02)",
+          [lefty ? "borderRight" : "borderLeft"]: `1px solid ${C.line}` }}>
+          {myTurn && g.phase === "main" && (
+            <div title="quick-build" style={{ display: "flex", flexDirection: "column", gap: seaMap || g.rules?.masters ? 4 : 5 }}>
+              {[
+                ["road", canDo("road"), () => startBuild("road")],
+                ...(seaMap ? [["ship", canDo("ship"), () => startBuild("ship")]] : []),
+                ["town", canDo("town"), () => startBuild("town")],
+                ["city", canDo("city"), () => startBuild("city")],
+                ["dev", canDo("dev"), () => apply((d) => buyDev(d, actor))],
+                ...(g.rules?.masters ? [["point", canDo("point"), () => setModal({ k: "point" })]] : []),
+              ].map(([k, ok, go], _, all) => {
+                const active = sel?.kind === k;
+                const h = all.length > 4 ? 36 : 42; // ships and sacrifices still fit beside the board
+                return (
+                  <button key={k} title={`build-${k}`} disabled={!ok} onClick={() => { setTab("build"); go(); }} style={{ width: 42, height: h,
+                    background: active ? "rgba(224,164,55,.28)" : ok ? "rgba(224,164,55,.12)" : "rgba(255,255,255,.03)",
+                    border: `1px solid ${ok ? C.gold : C.line}`, opacity: ok ? 1 : 0.35,
+                    borderRadius: 6, padding: 0, cursor: ok ? "pointer" : "default" }}>
+                    <PieceIcon kind={k} color={g.players[actor].color} /></button>
+                );
+              })}
+            </div>
+          )}
+          {(() => {
+            const unread = Math.max(0, (g.chat?.length || 0) - chatSeen);
+            return (
+              <button title="rail-chat" className={unread ? "hb-urgent" : undefined} onClick={() => setModal({ k: "chat" })}
+                style={{ width: 42, height: 42, borderRadius: 6, padding: 0, cursor: "pointer", lineHeight: 1.1,
+                  background: unread ? "rgba(224,164,55,.16)" : "rgba(255,255,255,.03)",
+                  border: `1px solid ${unread ? C.gold : C.line}`, color: unread ? C.gold : C.parchDim,
+                  fontFamily: dispFont, fontSize: 9, letterSpacing: ".1em", textTransform: "uppercase" }}>
+                <span style={{ display: "block", fontSize: 17 }}>💬</span>
+                Chat{unread > 0 && <span title="chat-unread"> {Math.min(40, unread)}</span>}
+              </button>
+            );
+          })()}
+        </div>
         {gains && (
           <div key={gains.key} style={{ position: "absolute", top: "38%", left: 0, right: 0, textAlign: "center",
             pointerEvents: "none", fontFamily: dispFont, fontSize: 30, color: C.gold,
@@ -3438,7 +3493,7 @@ export default function App() {
       )}
 
       <div style={{ padding: "10px 14px", borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div title="turn-bar" style={{ display: "flex", alignItems: "center", gap: 10, flexDirection: lefty ? "row-reverse" : "row" }}>
           {g.dice && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
               <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
@@ -3461,23 +3516,29 @@ export default function App() {
                   <DevIcon type="knight" size={30} /><span>Play<br />knight</span></button>
               )}
             </>
+          ) : myTurn && g.phase === "main" ? (
+            <>
+              {/* no instructions on your own turn — just Trade, then End turn */}
+              <Btn title="bar-trade" disabled={handTotal(hand) < 1} style={{ padding: "11px 14px", fontSize: 12, flexShrink: 0 }}
+                onClick={() => setModal({ k: "trade" })}>Trade</Btn>
+            </>
           ) : (
             <span style={{ fontSize: 15, lineHeight: 1.4 }}>{status}</span>
           )}
           {owed > 0 && (
-            <Btn tone="warn" style={{ marginLeft: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
+            <Btn tone="warn" style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
               onClick={() => setModal({ k: "discard" })}>Discard {owed} cards</Btn>
           )}
           {owedGold > 0 && (
-            <Btn tone="go" style={{ marginLeft: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
+            <Btn tone="go" style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
               onClick={() => setModal({ k: "gold" })}>💰 Pick {owedGold}</Btn>
           )}
           {myTurn && g.phase === "main" && (
-            <Btn tone="warn" style={{ marginLeft: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
+            <Btn tone="warn" style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "13px 18px", fontSize: 14, flexShrink: 0 }}
               onClick={() => apply((d) => endTurn(d))}>End turn</Btn>
           )}
           {!myTurn && g.winner == null && owed === 0 && owedGold === 0 && g.players[g.turn]?.claimed && (
-            <Btn title="pick-mascot" onClick={() => setModal({ k: "mascot" })} style={{ marginLeft: "auto", padding: "8px 10px", fontSize: 12, flexShrink: 0 }}>▾</Btn>
+            <Btn title="pick-mascot" onClick={() => setModal({ k: "mascot" })} style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "8px 10px", fontSize: 12, flexShrink: 0 }}>▾</Btn>
           )}
           {!myTurn && g.winner == null && owed === 0 && owedGold === 0 && g.players[g.turn]?.claimed && (
             <Btn title={`send-${mascotPick}`} style={{ padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
@@ -3489,7 +3550,7 @@ export default function App() {
         {g.rolls.length > 1 && (
           <div onClick={() => setModal({ k: "rolls" })} style={{ marginTop: 6, color: C.parchDim, fontSize: 12,
             fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer" }}>
-            LAST ROLLS · {g.rolls.slice(-8).reverse().map((n, i) => (
+            LAST ROLLS · {g.rolls.slice(-4).reverse().map((n, i) => (
               <span key={i} style={{ color: n === 7 ? C.rust : i === 0 ? C.gold : C.parchDim, marginRight: 6 }}>{n}</span>
             ))}
           </div>
@@ -3497,33 +3558,26 @@ export default function App() {
         {note && <div style={{ marginTop: 6, color: note.startsWith("You stole") || MASCOT_LIST.some((m) => note.startsWith(MASCOTS[m].emoji)) || note.includes("accepted your trade") ? C.gold : "#f0b9a8", fontSize: 13, lineHeight: 1.4 }}>{note}</div>}
       </div>
 
-      {/* the ship's chat and the log, one line each, always in view — tap to open */}
+      {/* the crew's chat, one line, always in view and lit while there is
+          something unread — tap to open. The log lives behind its button. */}
       {(() => {
         const last = (g.chat || [])[(g.chat || []).length - 1];
         const unread = Math.max(0, (g.chat?.length || 0) - chatSeen);
-        const lastLog = g.log[g.log.length - 1];
         const oneLine = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 };
         return (
-          <div style={{ padding: "7px 14px", borderBottom: `1px solid ${C.line}`, background: "rgba(255,255,255,.02)",
-            display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-            <div title="chat-strip" onClick={() => setModal({ k: "chat" })} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-              <span style={{ fontFamily: dispFont, fontSize: 11, letterSpacing: ".1em", color: unread ? C.gold : C.parchDim, flexShrink: 0 }}>
-                CHAT{unread ? ` ${Math.min(40, unread)}` : ""}</span>
-              {last ? (
-                <span style={{ ...oneLine, color: unread ? C.parch : C.parchDim }}>
-                  <span style={{ color: last.p === actor ? C.gold : C.parchDim, fontFamily: dispFont, fontSize: 12 }}>{pname(g, last.p)}</span>
-                  {" "}{/^\[\[img:/.test(last.m) ? "📷 photo" : last.m}
-                </span>
-              ) : <span style={{ ...oneLine, color: C.parchDim, fontStyle: "italic" }}>say something to the crew</span>}
-              <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
-            </div>
-            {lastLog && (
-              <div title="log-strip" onClick={() => setModal({ k: "log" })} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                <span style={{ fontFamily: dispFont, fontSize: 11, letterSpacing: ".1em", color: C.parchDim, flexShrink: 0 }}>LOG</span>
-                <span style={{ ...oneLine, color: C.parchDim }}>{lastLog.m}</span>
-                <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
-              </div>
-            )}
+          <div title="chat-strip" onClick={() => setModal({ k: "chat" })} style={{ padding: unread ? "10px 14px" : "7px 14px",
+            borderBottom: `1px solid ${unread ? C.gold : C.line}`, borderTop: unread ? `1px solid ${C.gold}` : "none",
+            background: unread ? "rgba(224,164,55,.14)" : "rgba(255,255,255,.02)",
+            display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: unread ? 15 : 13 }}>
+            <span style={{ fontFamily: dispFont, fontSize: 11, letterSpacing: ".1em", color: unread ? C.gold : C.parchDim, flexShrink: 0 }}>
+              CHAT{unread ? ` ${Math.min(40, unread)}` : ""}</span>
+            {last ? (
+              <span style={{ ...oneLine, color: unread ? C.parch : C.parchDim }}>
+                <span style={{ color: last.p === actor ? C.gold : C.parchDim, fontFamily: dispFont, fontSize: 12 }}>{pname(g, last.p)}</span>
+                {" "}{/^\[\[img:/.test(last.m) ? "📷 photo" : last.m}
+              </span>
+            ) : <span style={{ ...oneLine, color: C.parchDim, fontStyle: "italic" }}>say something to the crew</span>}
+            <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
           </div>
         );
       })()}
@@ -3537,6 +3591,10 @@ export default function App() {
               style={{ background: "transparent", border: "none", padding: "0 0 6px", cursor: "pointer", fontFamily: dispFont,
                 fontSize: 10, letterSpacing: ".18em", textTransform: "uppercase", color: extended ? C.gold : C.parchDim }}>
               Extended view {extended ? "on" : "off"}</button>
+            <button title="hand-side" onClick={() => { rememberLefty(!lefty); setLefty(!lefty); }}
+              style={{ background: "transparent", border: "none", padding: "0 0 6px", cursor: "pointer", fontFamily: dispFont,
+                fontSize: 10, letterSpacing: ".18em", textTransform: "uppercase", color: C.parchDim }}>
+              {lefty ? "Left" : "Right"} hand</button>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
             {RES.map((r) => <Chip key={r} res={r} n={hand[r]} />)}
@@ -3557,29 +3615,6 @@ export default function App() {
                     textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
                     <span style={{ opacity: ready || t === "vp" ? 1 : 0.6 }}><DevIcon type={t} size={24} /></span>
                     {DEV_SHORT[t]}{mineOf.length > 1 ? ` ×${mineOf.length}` : ""}</button>
-                );
-              })}
-            </div>
-          )}
-          {/* what you can build right now, one tap away — no scrolling to the build tab */}
-          {myTurn && g.phase === "main" && (
-            <div title="quick-build" style={{ display: "flex", gap: 6, marginTop: 10 }}>
-              {[
-                ["road", "Road", canDo("road"), () => startBuild("road")],
-                ...(seaMap ? [["ship", "Ship", canDo("ship"), () => startBuild("ship")]] : []),
-                ["town", "Town", canDo("town"), () => startBuild("town")],
-                ["city", "City", canDo("city"), () => startBuild("city")],
-                ["dev", "Dev card", canDo("dev"), () => apply((d) => buyDev(d, actor))],
-                ...(g.rules?.masters ? [["point", "Sacrifice", canDo("point"), () => setModal({ k: "point" })]] : []),
-              ].map(([k, label, ok, go]) => {
-                const active = sel?.kind === k;
-                return (
-                  <button key={k} disabled={!ok} onClick={() => { setTab("build"); go(); }} style={{ flex: 1,
-                    background: active ? "rgba(224,164,55,.28)" : ok ? "rgba(224,164,55,.12)" : "rgba(255,255,255,.03)",
-                    border: `1px solid ${ok ? C.gold : C.line}`, color: ok ? C.gold : C.parchDim, opacity: ok ? 1 : 0.35,
-                    borderRadius: 5, padding: extended ? "7px 2px" : "6px 2px 4px", fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em",
-                    textTransform: "uppercase", cursor: ok ? "pointer" : "default" }}>
-                    {extended ? `${ok ? "✓ " : ""}${label}` : <PieceIcon kind={k} color={g.players[actor].color} />}</button>
                 );
               })}
             </div>
@@ -3657,18 +3692,27 @@ export default function App() {
               <div title="next-island" style={{ marginTop: 12 }}>
                 <Eyebrow>Next island</Eyebrow>
                 <MapPick value={nextMap || g.map || "classic"} onChange={setNextMap} />
+                {g.players.length < 4 && (
+                  <label title="add-player" style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, fontSize: 14, cursor: "pointer" }}>
+                    <input type="checkbox" checked={nextExtra} onChange={(e) => setNextExtra(e.target.checked)}
+                      style={{ width: 20, height: 20, accentColor: C.gold }} />
+                    <span>Add a new player to the arena</span>
+                  </label>
+                )}
               </div>
             )}
             {(actor != null || g.rematch) && (
               <Btn tone="go" style={{ width: "100%", marginTop: 12, padding: "13px", fontSize: 15 }}
                 onClick={startRematch}>
-                {g.rematch ? "Join the rematch" : "Rematch — same crew, new island"}
+                {g.rematch ? "Join the rematch" : nextExtra ? "Rematch — open a seat for one more" : "Rematch — same crew, new island"}
               </Btn>
             )}
             <div style={{ marginTop: 8, color: C.parchDim, fontSize: 12, lineHeight: 1.5 }}>
               {g.rematch
                 ? "The next island is already waiting — everyone keeps their seat."
-                : "Everyone lands straight in, seats and all. Turn order is redrawn."}
+                : nextExtra
+                  ? "Everyone keeps their seat, stars and trophies. The island waits in the lobby until the new player joins from the invite link; they start from zero."
+                  : "Everyone lands straight in, seats and all. Turn order is redrawn."}
             </div>
           </div>
         )}
@@ -3739,7 +3783,7 @@ export default function App() {
             {tab === "build" && !extended && (
               <div style={{ color: C.parchDim, fontSize: 13, lineHeight: 1.5 }}>
                 {g.freeRoads > 0 && <div style={{ color: C.gold, marginBottom: 4 }}>Road building: {g.freeRoads} free left.</div>}
-                Tap a lit piece under your hand to build it.
+                Tap a lit piece beside the board to build it.
                 {sel && <div style={{ color: C.gold, marginTop: 4 }}>Tap a highlighted spot on the board.</div>}
               </div>
             )}
@@ -3961,7 +4005,7 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
                             <span key={k} style={{ width: 20, height: 20, display: "inline-flex", alignItems: "center",
                               justifyContent: "center", borderRadius: 3, fontFamily: dispFont, fontSize: 11,
                               border: `1px solid ${won ? C.gold : C.line}`, color: won ? C.gold : C.parchDim,
-                              background: won ? "rgba(224,164,55,.12)" : "transparent" }}>{draftPos(e, i) + 1}</span>
+                              background: won ? "rgba(224,164,55,.12)" : "transparent" }}>{draftPos(e, i) < 0 ? "–" : draftPos(e, i) + 1}</span>
                           );
                         })}
                       </span>
@@ -4527,6 +4571,26 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
     );
   }
 
+  /* the dice bar's Trade button: both kinds of trade, one tap each */
+  if (modal.k === "trade") {
+    const open = g.trade && g.trade.from === actor;
+    return (
+      <Sheet title="Trade" onClose={close}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Btn style={{ padding: "14px", fontSize: 14 }} disabled={handTotal(hand) < 2} onClick={() => setModal({ k: "bank" })}>Trade with the bank</Btn>
+          {open ? (
+            <>
+              <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+                Waiting on {pname(g, g.trade.to)}: your {fmtHand(g.trade.give)} for their {fmtHand(g.trade.want)}.</div>
+              <Btn tone="warn" style={{ padding: "14px", fontSize: 14 }} onClick={() => { apply((d) => declineTrade(d, true)); close(); }}>Withdraw the offer</Btn>
+            </>
+          ) : (
+            <Btn style={{ padding: "14px", fontSize: 14 }} disabled={handTotal(hand) < 1} onClick={() => setModal({ k: "offer" })}>Offer a trade</Btn>
+          )}
+        </div>
+      </Sheet>
+    );
+  }
   if (modal.k === "bank") {
     const rate = bankGive ? tradeRate(g, actor, bankGive) : null;
     const row = (label, value, onSet, filter, showRate) => (
