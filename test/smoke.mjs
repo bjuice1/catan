@@ -254,31 +254,23 @@ for (let t = 0; t < 35; t++) {
   }
   const ender = phones.find((w) => btn(w, "End turn"));
   if (ender && !quickRow) {
-    quickRow = !!ender.document.querySelector('[title="quick-build"]');
-    // the extended-view toggle: off swaps the chip labels for piece icons in
-    // the mover's colour and hides the build tab's cost rows
-    const toggle = ender.document.querySelector('[title="extended-view"]');
-    if (quickRow && toggle) {
-      tap(ender, toggle); await sleep(80);
-      const q = ender.document.querySelector('[title="quick-build"]');
-      simpleView = !!q && q.querySelectorAll("svg").length === 4 && !H(ender).includes("1 brick · 1 lumber · 1 wool");
-      tap(ender, ender.document.querySelector('[title="extended-view"]')); await sleep(80);
-      simpleView = simpleView && H(ender).includes("1 brick · 1 lumber · 1 wool") && ender.localStorage.getItem("harbor-view") === "full";
-    }
-    // one-handed play: the pieces stack vertically in a rail beside the board
-    // (with chat), the dice bar carries no instructions, just trades + End turn
-    const rail = ender.document.querySelector('[title="thumb-rail"]');
-    const q = ender.document.querySelector('[title="quick-build"]');
-    railOk = !!rail && !!q && rail.contains(q) && q.style.flexDirection === "column"
-      && q.querySelectorAll("svg").length === 4 && !!rail.querySelector('[title="rail-chat"]')
-      && H(ender).indexOf('title="thumb-rail"') < H(ender).indexOf("Your hand — ");
+    quickRow = true;
+    // the extended-view toggle: off hides the build tab's cost rows
+    tap(ender, ender.document.querySelector('[title="extended-view"]')); await sleep(80);
+    simpleView = !H(ender).includes("1 brick · 1 lumber · 1 wool") && ender.localStorage.getItem("harbor-view") === "simple";
+    tap(ender, ender.document.querySelector('[title="extended-view"]')); await sleep(80);
+    simpleView = simpleView && H(ender).includes("1 brick · 1 lumber · 1 wool") && ender.localStorage.getItem("harbor-view") === "full";
+    // one-handed play: the dice bar carries no instructions, just End turn
     const bar = ender.document.querySelector('[title="turn-bar"]');
     barOk = !!bar && !H(ender).includes("Build, trade, or end the turn")
-      && !!bar.querySelector('[title="bar-trade"]') && bar.querySelectorAll("button").length === 2 && /End turn$/.test(bar.textContent.trim());
-    // the hand toggle mirrors the rail and the bar for the other thumb, and sticks
+      && bar.querySelectorAll("button").length === 1 && /End turn$/.test(bar.textContent.trim());
+    // the rail only ever holds things that can be done right now
+    const rail = ender.document.querySelector('[title="thumb-rail"]');
+    railOk = !rail || [...rail.querySelectorAll('[title="quick-build"] button, [title="rail-devs"] button')].every((b) => !b.disabled);
+    // the hand toggle mirrors the board row and the bar for the other thumb, and sticks
     tap(ender, ender.document.querySelector('[title="hand-side"]')); await sleep(80);
     handSide = ender.document.querySelector('[title="turn-bar"]').style.flexDirection === "row-reverse"
-      && ender.document.querySelector('[title="thumb-rail"]').parentElement.style.flexDirection === "row-reverse"
+      && ender.document.querySelector('[title="board-row"]').style.flexDirection === "row-reverse"
       && ender.localStorage.getItem("harbor-hand") === "left";
     tap(ender, ender.document.querySelector('[title="hand-side"]')); await sleep(80);
     handSide = handSide && ender.document.querySelector('[title="turn-bar"]').style.flexDirection === "row"
@@ -313,10 +305,9 @@ for (let t = 0; t < 35; t++) {
   if (ender) { click(ender, "End turn"); passes++; await sleep(200); }
 }
 check("turns advance across phones", passes > 15);
-check("the quick-build pieces show on the mover's phone", quickRow);
 check("extended view off hides the cost rows, and the choice sticks", simpleView);
-check("the build pieces stack vertically in a thumb rail beside the board, with chat", railOk);
-check("on your turn the dice bar is just Trade and End turn, no instructions", barOk);
+check("the thumb rail never shows something that can't be done", railOk);
+check("on your turn the dice bar is just the dice and End turn, no instructions", barOk);
 check("the hand toggle mirrors the rail and End turn for a left thumb, and sticks", handSide);
 check("End turn also sits in the dice strip", stripEnd);
 check("the port row under the hand lists each port as N:1", portRow !== false);
@@ -447,9 +438,11 @@ check("3:1 ports wear the rainbow ring", phones.every((w) => H(w).includes('clas
 }
 
 // ---- roll history travels through the codec and shows hot/cold ----
-check("recent rolls strip shows on a synced phone", H(phones[1]).includes("LAST ROLLS"));
-check("the recent rolls strip keeps to the last four",
-  ((H(phones[1]).match(/LAST ROLLS · ((?:<span[^>]*>\d+<\/span>)+)/) || [])[1] || "").split("</span>").length - 1 === 4);
+{
+  const lr = phones[1].document.querySelector('[title="turn-bar"] [title="last-rolls"]');
+  check("the earlier rolls sit beside the dice, inside the dice bar", !!lr && lr.textContent.startsWith("LAST"));
+  check("they keep to the four rolls before the current one", !!lr && lr.querySelectorAll("span").length === 4);
+}
 {
   click(phones[1], "Rolls");
   const opened = await wait(phones[1], (x) => H(x).includes("Hot and cold"));
@@ -1307,7 +1300,7 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
   const R = boot(BASE + "#g=SHIP", { "harbor-tok-SHIP": tok0 }, DBG);
   await wait(R, (x) => !!x.document.querySelector('[title="quick-build"]'), 8000);
   const before = (base.sh || []).length;
-  tap(R, R.document.querySelector('[title="quick-build"]').querySelectorAll("button")[1]); // road, SHIP, town, city, dev
+  tap(R, R.document.querySelector('[title="quick-build"] [title="build-ship"]'));
   await wait(R, (x) => roadPicks(x).length > 0, 3000);
   const openWater = roadPicks(R).length;
   await place(R, roadPicks(R)[0]);
@@ -1361,21 +1354,33 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       await put("MSBY", { ...s0, c: "MSBY", q: 1, ph: 3, tu: 0, tn: 5, b, ru: [21, 0, 0, 1], h: [[4, 4, 4, 4, 4], [0, 0, 0, 0, 0]] });
       const W = boot(BASE + "#g=MSBY", { "harbor-tok-MSBY": tok0 }, DBG);
       await wait(W, (x) => !!x.document.querySelector('[title="quick-build"]'), 8000);
-      const strip = () => [...W.document.querySelector('[title="quick-build"]').querySelectorAll("button")];
-      check("the masters rule adds a point to the build strip", strip().length === 6 && !strip()[5].disabled);
-      tap(W, strip()[5]);
+      const q = (t) => W.document.querySelector(`[title="${t}"]`);
+      const pt = () => q("build-point");
+      check("the masters rule adds a point to the thumb rail", !!pt() && q("thumb-rail").contains(pt()));
+      // one-handed play: what you can do pops up in a vertical rail beside the
+      // board, above your hand; chat is not in it; it closes and comes back
+      check("the rail stacks what you can build vertically beside the board",
+        q("board-row").contains(q("thumb-rail")) && q("quick-build").style.flexDirection === "column"
+        && !!q("build-dev") && !!q("build-city") && [...q("quick-build").querySelectorAll("button")].every((b) => !b.disabled)
+        && H(W).indexOf('title="thumb-rail"') < H(W).indexOf("Your hand — "));
+      check("chat is not in the rail — it is back in the header", !q("rail-chat") && !q("thumb-rail").textContent.includes("Chat") && !!btn(W, "Chat"));
+      tap(W, q("rail-close")); await sleep(80);
+      const shut = !q("thumb-rail") && !!q("rail-open");
+      tap(W, q("rail-open")); await sleep(80);
+      check("the rail can be closed, and a small tab brings it back", shut && !!q("thumb-rail") && !q("rail-open"));
+      tap(W, pt());
       await wait(W, (x) => !!btn(x, "Make the sacrifice"), 3000);
       click(W, "Make the sacrifice");
       check("2 of every resource buys a point",
         await waitState("MSBY", (o) => o.vb && o.vb[0] === 1 && o.h[0].join() === "2,2,2,2,2" && o.bk.every((n, k) => n === s0.bk[k] + 2), 4000));
       await sleep(200);
-      tap(W, strip()[5]);
+      tap(W, pt());
       await wait(W, (x) => !!btn(x, "Make the sacrifice"), 3000);
       click(W, "Make the sacrifice");
       check("a second sacrifice in the same turn is allowed while the cards last",
         await waitState("MSBY", (o) => o.vb[0] === 2 && o.h[0].join() === "0,0,0,0,0", 4000));
       await sleep(200);
-      check("no cards, no sacrifice", strip()[5].disabled);
+      check("no cards, no sacrifice — and with nothing left to do the rail is gone", !pt() && !q("thumb-rail") && !q("rail-open"));
       tap(W, W.document.querySelector('[title="Your record"]'));
       await wait(W, (x) => /\d+ points? \(/.test(x.document.body.textContent), 3000);
       check("a bought point shows on the score",
@@ -1395,7 +1400,7 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       await put("DECK", { ...s0, c: "DECK", q: 1, ph: 3, tu: 0, tn: 5, dd: "3", dh: held, h: [[0, 0, 1, 1, 1], [0, 0, 0, 0, 0]] });
       const W = boot(BASE + "#g=DECK", { "harbor-tok-DECK": tok0 }, DBG);
       await wait(W, (x) => !!x.document.querySelector('[title="quick-build"]'), 8000);
-      tap(W, [...W.document.querySelector('[title="quick-build"]').querySelectorAll("button")][4]); // road, ship, town, city, DEV
+      tap(W, W.document.querySelector('[title="quick-build"] [title="build-dev"]'));
       check("buying the last development card brings out a fresh deck of 25",
         await waitState("DECK", (o) => o.dd.length === 25 && o.dh[0].length === 3 && o.dh[0][2][0] === 3, 4000));
       const after = await decodeState("DECK");
@@ -1412,6 +1417,9 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       const q = (t) => W.document.querySelector(`[title="${t}"]`);
       check("each development card in hand shows its own symbol",
         ["dev-knight", "dev-vp", "dev-plenty"].every((t) => q(t) && q(t).querySelector("svg")) && !q("dev-road"));
+      check("a card that can be played right now pops up in the thumb rail — the others stay under the hand",
+        !!q("thumb-rail") && q("thumb-rail").contains(q("rail-dev-knight")) && q("rail-dev-knight").className === "hb-urgent"
+        && !q("rail-dev-plenty") && !q("rail-dev-vp"));
       check("before the roll only the knight is lit, next to the dice",
         !!q("knight-first") && q("dev-knight").className === "hb-urgent" && q("dev-plenty").className !== "hb-urgent");
       tap(W, q("dev-plenty"));

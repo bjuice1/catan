@@ -2365,6 +2365,7 @@ export default function App() {
   const [mascotPick, setMascotPick] = useState(() => myMascot());
   const [extended, setExtended] = useState(() => myExtended());
   const [lefty, setLefty] = useState(() => myLefty());
+  const [railShut, setRailShut] = useState(-1); // the turn number the thumb rail was closed on
 
   /* remember how much of the chat this phone has read */
   useEffect(() => {
@@ -3207,6 +3208,24 @@ export default function App() {
     if (k === "point") return canBuyPoint(g, actor);
     return false;
   };
+  /* the thumb rail pops up beside the board with only what you can do right
+     now: dev cards that can be played this moment, pieces you can afford
+     and have a spot for. Nothing to do, no rail. It can be closed for the
+     turn (a small tab brings it back) and returns by itself next turn. */
+  const railDevs = myTurn && (g.phase === "roll" || g.phase === "main")
+    ? Object.keys(DEV_LABEL).filter((t) => g.devHands[actor].some((c) => c.type === t && devPlayable(c))) : [];
+  const railBuilds = myTurn && g.phase === "main" ? [
+    ["road", () => startBuild("road")],
+    ...(seaMap ? [["ship", () => startBuild("ship")]] : []),
+    ["town", () => startBuild("town")],
+    ["city", () => startBuild("city")],
+    ["dev", () => apply((d) => buyDev(d, actor))],
+    ...(g.rules?.masters ? [["point", () => setModal({ k: "point" })]] : []),
+  ].filter(([k]) => canDo(k)) : [];
+  const railN = railDevs.length + railBuilds.length;
+  const railOpen = railN > 0 && railShut !== g.turnNo;
+  const railH = railN <= 6 ? 42 : railN <= 7 ? 36 : railN <= 8 ? 32 : 30;
+  const railGap = railN <= 6 ? 5 : 4;
   const startBuild = (kind) => {
     if (kind === "road") setSel({ kind: "road", options: new Set(legalRoads(g, actor, null)) });
     if (kind === "ship") setSel({ kind: "ship", options: new Set(legalShips(g, actor, null)) });
@@ -3290,6 +3309,11 @@ export default function App() {
             {!pushReady && (!pushSupported() || window.Notification.permission === "default") && (
               <Btn onClick={enablePush} style={{ padding: "5px 9px", fontSize: 11 }}>🔔</Btn>
             )}
+            <Btn onClick={() => setModal({ k: "chat" })} style={{ padding: "5px 9px", fontSize: 11 }}>
+              Chat{(g.chat?.length || 0) > chatSeen && (
+                <span title="chat-unread" style={{ color: C.gold, fontFamily: dispFont }}> {Math.min(40, (g.chat?.length || 0) - chatSeen)}</span>
+              )}
+            </Btn>
             <Btn onClick={() => setModal({ k: "rolls" })} style={{ padding: "5px 9px", fontSize: 11 }}>Rolls</Btn>
             <Btn onClick={() => setModal({ k: "log" })} style={{ padding: "5px 9px", fontSize: 11 }}>Log</Btn>
             <Btn onClick={share} style={{ padding: "5px 9px", fontSize: 11 }}>Invite</Btn>
@@ -3404,9 +3428,9 @@ export default function App() {
         </div>
       )}
 
-      {/* the board, with a thumb rail down one side: chat always, and on your
-          turn everything you can build, stacked where one hand reaches it */}
-      <div style={{ position: "relative", display: "flex", flexDirection: lefty ? "row-reverse" : "row", alignItems: "stretch" }}>
+      {/* the board, with a thumb rail that pops up down one side holding
+          whatever you can do right now, stacked where one hand reaches it */}
+      <div title="board-row" style={{ position: "relative", display: "flex", flexDirection: lefty ? "row-reverse" : "row", alignItems: "stretch" }}>
         <div className={shaking ? "hb-shake" : undefined} style={{ position: "relative", flex: 1, minWidth: 0 }}>
         <Board g={g} sel={effSel} onPick={onPick} pending={pendingValid ? pending : null} />
         {(duckFresh || quackedMe) && (
@@ -3425,45 +3449,53 @@ export default function App() {
           </div>
         )}
       </div>
+        {railOpen && (
         <div title="thumb-rail" style={{ width: 52, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end",
-          alignItems: "center", gap: 5, padding: "6px 0", background: "rgba(255,255,255,.02)",
+          alignItems: "center", gap: railGap, padding: "6px 0", background: "rgba(255,255,255,.02)",
           [lefty ? "borderRight" : "borderLeft"]: `1px solid ${C.line}` }}>
-          {myTurn && g.phase === "main" && (
-            <div title="quick-build" style={{ display: "flex", flexDirection: "column", gap: seaMap || g.rules?.masters ? 4 : 5 }}>
-              {[
-                ["road", canDo("road"), () => startBuild("road")],
-                ...(seaMap ? [["ship", canDo("ship"), () => startBuild("ship")]] : []),
-                ["town", canDo("town"), () => startBuild("town")],
-                ["city", canDo("city"), () => startBuild("city")],
-                ["dev", canDo("dev"), () => apply((d) => buyDev(d, actor))],
-                ...(g.rules?.masters ? [["point", canDo("point"), () => setModal({ k: "point" })]] : []),
-              ].map(([k, ok, go], _, all) => {
-                const active = sel?.kind === k;
-                const h = all.length > 4 ? 36 : 42; // ships and sacrifices still fit beside the board
+          <button title="rail-close" onClick={() => setRailShut(g.turnNo)} style={{ width: 42, height: 26, borderRadius: 6, padding: 0,
+            cursor: "pointer", background: "transparent", border: `1px solid ${C.line}`, color: C.parchDim, fontSize: 15, lineHeight: 1 }}>×</button>
+          {railDevs.length > 0 && (
+            <div title="rail-devs" style={{ display: "flex", flexDirection: "column", gap: railGap,
+              ...(railBuilds.length ? { paddingBottom: railGap, borderBottom: `1px solid ${C.line}` } : {}) }}>
+              {railDevs.map((t) => {
+                const n = g.devHands[actor].filter((c) => !c.used && c.type === t).length;
                 return (
-                  <button key={k} title={`build-${k}`} disabled={!ok} onClick={() => { setTab("build"); go(); }} style={{ width: 42, height: h,
-                    background: active ? "rgba(224,164,55,.28)" : ok ? "rgba(224,164,55,.12)" : "rgba(255,255,255,.03)",
-                    border: `1px solid ${ok ? C.gold : C.line}`, opacity: ok ? 1 : 0.35,
-                    borderRadius: 6, padding: 0, cursor: ok ? "pointer" : "default" }}>
-                    <PieceIcon kind={k} color={g.players[actor].color} /></button>
+                  <button key={t} title={`rail-dev-${t}`} className="hb-urgent" onClick={() => playDevType(t)}
+                    style={{ width: 42, height: railH, position: "relative", borderRadius: 6, padding: 0, cursor: "pointer",
+                      background: "rgba(224,164,55,.16)", border: `1px solid ${C.gold}` }}>
+                    <span style={{ display: "flex", justifyContent: "center" }}><DevIcon type={t} size={Math.min(26, railH - 8)} /></span>
+                    {n > 1 && <span style={{ position: "absolute", right: 2, bottom: 0, fontFamily: dispFont, fontSize: 10, color: C.gold }}>×{n}</span>}
+                  </button>
                 );
               })}
             </div>
           )}
-          {(() => {
-            const unread = Math.max(0, (g.chat?.length || 0) - chatSeen);
-            return (
-              <button title="rail-chat" className={unread ? "hb-urgent" : undefined} onClick={() => setModal({ k: "chat" })}
-                style={{ width: 42, height: 42, borderRadius: 6, padding: 0, cursor: "pointer", lineHeight: 1.1,
-                  background: unread ? "rgba(224,164,55,.16)" : "rgba(255,255,255,.03)",
-                  border: `1px solid ${unread ? C.gold : C.line}`, color: unread ? C.gold : C.parchDim,
-                  fontFamily: dispFont, fontSize: 9, letterSpacing: ".1em", textTransform: "uppercase" }}>
-                <span style={{ display: "block", fontSize: 17 }}>💬</span>
-                Chat{unread > 0 && <span title="chat-unread"> {Math.min(40, unread)}</span>}
-              </button>
-            );
-          })()}
+          {railBuilds.length > 0 && (
+            <div title="quick-build" style={{ display: "flex", flexDirection: "column", gap: railGap }}>
+              {railBuilds.map(([k, go]) => {
+                const active = sel?.kind === k;
+                return (
+                  <button key={k} title={`build-${k}`} onClick={() => { setTab("build"); go(); }} style={{ width: 42, height: railH,
+                    background: active ? "rgba(224,164,55,.28)" : "rgba(224,164,55,.12)",
+                    border: `1px solid ${C.gold}`, borderRadius: 6, padding: 0, cursor: "pointer" }}>
+                    {/* a bare star read as nothing — say what the sacrifice buys */}
+                    {k === "point"
+                      ? <span style={{ fontFamily: dispFont, fontSize: 13, color: C.gold, letterSpacing: ".04em" }}>+1★</span>
+                      : <PieceIcon kind={k} color={g.players[actor].color} size={Math.min(26, railH - 6)} />}</button>
+                );
+              })}
+            </div>
+          )}
         </div>
+        )}
+        {/* closed for this turn: a small tab in the board's corner brings it back */}
+        {railN > 0 && !railOpen && (
+          <button title="rail-open" onClick={() => setRailShut(-1)} style={{ position: "absolute", bottom: 8, [lefty ? "left" : "right"]: 0,
+            width: 30, height: 44, padding: 0, cursor: "pointer", background: "rgba(224,164,55,.16)", border: `1px solid ${C.gold}`,
+            [lefty ? "borderLeft" : "borderRight"]: "none", borderRadius: lefty ? "0 6px 6px 0" : "6px 0 0 6px",
+            color: C.gold, fontFamily: dispFont, fontSize: 13, lineHeight: 1.1 }}>{lefty ? "›" : "‹"}<br />{railN}</button>
+        )}
         {gains && (
           <div key={gains.key} style={{ position: "absolute", top: "38%", left: 0, right: 0, textAlign: "center",
             pointerEvents: "none", fontFamily: dispFont, fontSize: 30, color: C.gold,
@@ -3495,11 +3527,22 @@ export default function App() {
       <div style={{ padding: "10px 14px", borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
         <div title="turn-bar" style={{ display: "flex", alignItems: "center", gap: 10, flexDirection: lefty ? "row-reverse" : "row" }}>
           {g.dice && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
-              <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
-              <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
-              <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
-                color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
+            <span style={{ display: "inline-flex", flexDirection: "column", gap: 3, flexShrink: 0 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
+                <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
+                <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
+                  color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
+              </span>
+              {/* the four rolls before this one, tucked under it — no row of their own */}
+              {g.rolls.length > 1 && (
+                <span title="last-rolls" onClick={() => setModal({ k: "rolls" })} style={{ color: C.parchDim, fontSize: 11,
+                  fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer", whiteSpace: "nowrap" }}>
+                  LAST {g.rolls.slice(-5, -1).reverse().map((n, i) => (
+                    <span key={i} style={{ color: n === 7 ? C.rust : C.parchDim, marginLeft: 5 }}>{n}</span>
+                  ))}
+                </span>
+              )}
             </span>
           )}
           {/* the one thing you must do now sits here, under the board, never below the fold */}
@@ -3515,12 +3558,6 @@ export default function App() {
                     fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", textAlign: "left", lineHeight: 1.25 }}>
                   <DevIcon type="knight" size={30} /><span>Play<br />knight</span></button>
               )}
-            </>
-          ) : myTurn && g.phase === "main" ? (
-            <>
-              {/* no instructions on your own turn — just Trade, then End turn */}
-              <Btn title="bar-trade" disabled={handTotal(hand) < 1} style={{ padding: "11px 14px", fontSize: 12, flexShrink: 0 }}
-                onClick={() => setModal({ k: "trade" })}>Trade</Btn>
             </>
           ) : (
             <span style={{ fontSize: 15, lineHeight: 1.4 }}>{status}</span>
@@ -3547,14 +3584,6 @@ export default function App() {
                 : MASCOTS[mascotPick].emoji} Send</Btn>
           )}
         </div>
-        {g.rolls.length > 1 && (
-          <div onClick={() => setModal({ k: "rolls" })} style={{ marginTop: 6, color: C.parchDim, fontSize: 12,
-            fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer" }}>
-            LAST ROLLS · {g.rolls.slice(-4).reverse().map((n, i) => (
-              <span key={i} style={{ color: n === 7 ? C.rust : i === 0 ? C.gold : C.parchDim, marginRight: 6 }}>{n}</span>
-            ))}
-          </div>
-        )}
         {note && <div style={{ marginTop: 6, color: note.startsWith("You stole") || MASCOT_LIST.some((m) => note.startsWith(MASCOTS[m].emoji)) || note.includes("accepted your trade") ? C.gold : "#f0b9a8", fontSize: 13, lineHeight: 1.4 }}>{note}</div>}
       </div>
 
@@ -4571,26 +4600,6 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
     );
   }
 
-  /* the dice bar's Trade button: both kinds of trade, one tap each */
-  if (modal.k === "trade") {
-    const open = g.trade && g.trade.from === actor;
-    return (
-      <Sheet title="Trade" onClose={close}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Btn style={{ padding: "14px", fontSize: 14 }} disabled={handTotal(hand) < 2} onClick={() => setModal({ k: "bank" })}>Trade with the bank</Btn>
-          {open ? (
-            <>
-              <div style={{ fontSize: 14, lineHeight: 1.5 }}>
-                Waiting on {pname(g, g.trade.to)}: your {fmtHand(g.trade.give)} for their {fmtHand(g.trade.want)}.</div>
-              <Btn tone="warn" style={{ padding: "14px", fontSize: 14 }} onClick={() => { apply((d) => declineTrade(d, true)); close(); }}>Withdraw the offer</Btn>
-            </>
-          ) : (
-            <Btn style={{ padding: "14px", fontSize: 14 }} disabled={handTotal(hand) < 1} onClick={() => setModal({ k: "offer" })}>Offer a trade</Btn>
-          )}
-        </div>
-      </Sheet>
-    );
-  }
   if (modal.k === "bank") {
     const rate = bankGive ? tradeRate(g, actor, bankGive) : null;
     const row = (label, value, onSet, filter, showRate) => (
