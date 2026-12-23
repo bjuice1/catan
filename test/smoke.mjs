@@ -425,7 +425,11 @@ check("3:1 ports wear the rainbow ring", phones.every((w) => H(w).includes('clas
 }
 
 // ---- roll history travels through the codec and shows hot/cold ----
-check("recent rolls strip shows on a synced phone", H(phones[1]).includes("LAST ROLLS"));
+{
+  const lr = phones[1].document.querySelector('[title="last-rolls"]');
+  check("the earlier rolls sit under the dice, not on a row of their own", !!lr && lr.textContent.startsWith("LAST") && !H(phones[1]).includes("LAST ROLLS"));
+  check("they keep to the four rolls before the current one", !!lr && lr.querySelectorAll("span").length === 4);
+}
 {
   click(phones[1], "Rolls");
   const opened = await wait(phones[1], (x) => H(x).includes("Hot and cold"));
@@ -905,8 +909,8 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
     const strip = Q.document.querySelector('[title="chat-strip"]');
     check("the latest chat message shows under the board on the other phone",
       !!strip && strip.textContent.includes("🦆") && /CHAT \d/.test(strip.textContent));
-    check("the latest log line shows under the board",
-      (Q.document.querySelector('[title="log-strip"]') || {}).textContent?.length > 10);
+    check("the log takes no line under the board — it lives behind its button",
+      !Q.document.querySelector('[title="log-strip"]') && !!btn(Q, "Log"));
 
     // send a creature in this game too, so the rematch check below has
     // something that must NOT follow the crew into the next island
@@ -1395,7 +1399,8 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       check("a card that can't be played yet says why", W.document.body.textContent.includes("only a knight can be played before the dice"));
       click(W, "×"); await sleep(150);
       check("every tile shows what that player has gained", W.document.querySelectorAll('[title="gained-line"]').length === 2
-        && /^\+\d+ gained$/.test(q("gained-line").textContent));
+        && /^\+\d+$/.test(q("gained-line").textContent)
+        && q("player-tiles").querySelectorAll('[title="Your record"] > div').length === 2);
       // one tap on the reminder plays the knight — no trip down to the card list
       tap(W, q("knight-first"));
       check("the knight can be played before rolling from that prompt",

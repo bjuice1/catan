@@ -169,6 +169,14 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
   "dumbed down" view toggle like extended view, and dropping the stats line
   from the player tiles to save height.
 
+- **The turn screen is trimmed for height, not width (2026-12-22).** Player
+  tiles are two lines (name + score, then `7c · 0d · +9` and badges; the
+  `gained-line` is just the `+N`). On your own turn the dice bar has no
+  instruction text, the four earlier rolls sit under the dice
+  (`last-rolls`), and the log has no line under the board — only its header
+  button. The aim is no vertical scrolling on a phone; the board keeps its
+  full width.
+
 - **Dev cards have their own faces (`DevIcon`) and one rule for "playable
   now" (`devPlayableNow`).** The hand's `dev-row` lights a card the way the
   port row lights a port. A lit symbol plays its card in one tap

@@ -3260,7 +3260,7 @@ export default function App() {
       case "discard": return "Waiting for the others to discard.";
       case "robber": return "Tap a hex to move the robber.";
       case "steal": return "Choose someone to rob.";
-      case "main": return "Build, trade, or end the turn.";
+      case "main": return ""; // your own turn needs no instructions — it only cost a line of height
       default: return "";
     }
   })();
@@ -3312,27 +3312,28 @@ export default function App() {
             </div>
           );
         })()}
-        <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+        <div title="player-tiles" style={{ display: "flex", gap: 5, marginTop: 8 }}>
           {g.players.map((p, i) => (
             <div key={i} title={i === actor ? "Your record" : `What ${p.name} has played`}
               onClick={() => setModal({ k: "peek", who: i })}
               style={{ flex: 1, border: `1px solid ${i === g.turn && g.winner == null ? C.gold : C.line}`,
               background: i === g.turn && g.winner == null ? "rgba(224,164,55,.09)" : "rgba(255,255,255,.02)",
-              borderRadius: 5, padding: "6px 5px", textAlign: "center", cursor: i === actor ? "pointer" : "default" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: swatchBg(p.color) }} />
-                <span style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 58 }}>{p.name}</span>
+              borderRadius: 5, padding: "3px 6px 4px", minWidth: 0, cursor: i === actor ? "pointer" : "default" }}>
+              {/* two tight lines, so the board and your hand fit on one screen:
+                  name and score, then cards · dev cards · gained and any badges */}
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: swatchBg(p.color), flexShrink: 0 }} />
+                <span style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: 1 }}>{p.name}</span>
+                <span style={{ fontFamily: dispFont, fontSize: 17, lineHeight: 1.1, flexShrink: 0,
+                  color: i === g.turn && g.winner == null ? C.gold : C.parch }}>{scoreFor(g, i, i === actor)}</span>
               </div>
-              <div style={{ fontFamily: dispFont, fontSize: 19, lineHeight: 1.15 }}>{scoreFor(g, i, i === actor)}</div>
-              <div style={{ fontSize: 10, color: C.parchDim, fontFamily: dispFont, letterSpacing: ".06em" }}>
-                {handTotal(g.hands[i])}c · {g.devHands[i].filter((c) => !c.used).length}d
+              <div style={{ fontSize: 10, lineHeight: 1.25, color: C.parchDim, fontFamily: dispFont, letterSpacing: ".04em" }}>
+                {handTotal(g.hands[i])}c · {g.devHands[i].filter((c) => !c.used).length}d · <span title="gained-line">+{g.stats?.[i]?.[0] || 0}</span>
                 {g.longestRoad === i ? " · LR" : ""}{g.largestArmy === i ? " · LA" : ""}
                 {g.rules?.masters && harbormaster(g, i) ? " · ⚓" : ""}{g.rules?.masters && desertMaster(g, i) ? " · 🏜️" : ""}
                 {g.wins?.[i] ? ` · ★${g.wins[i]}` : ""}
                 {(() => { const t = (g.trophies?.[i] || []).reduce((a, b) => a + b, 0); return t ? ` · 🏆${t}` : ""; })()}
               </div>
-              <div title="gained-line" style={{ fontSize: 10, color: C.parchDim, fontFamily: dispFont, letterSpacing: ".06em" }}>
-                +{g.stats?.[i]?.[0] || 0} gained</div>
             </div>
           ))}
         </div>
@@ -3450,11 +3451,22 @@ export default function App() {
       <div style={{ padding: "10px 14px", borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {g.dice && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
-              <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
-              <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
-              <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
-                color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
+            <span style={{ display: "inline-flex", flexDirection: "column", gap: 3, flexShrink: 0 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
+                <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
+                <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
+                  color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
+              </span>
+              {/* the four rolls before this one, tucked under it — no row of their own */}
+              {g.rolls.length > 1 && (
+                <span title="last-rolls" onClick={() => setModal({ k: "rolls" })} style={{ color: C.parchDim, fontSize: 11,
+                  fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer", whiteSpace: "nowrap" }}>
+                  LAST {g.rolls.slice(-5, -1).reverse().map((n, i) => (
+                    <span key={i} style={{ color: n === 7 ? C.rust : C.parchDim, marginLeft: 5 }}>{n}</span>
+                  ))}
+                </span>
+              )}
             </span>
           )}
           {/* the one thing you must do now sits here, under the board, never below the fold */}
@@ -3496,22 +3508,14 @@ export default function App() {
                 : MASCOTS[mascotPick].emoji} Send</Btn>
           )}
         </div>
-        {g.rolls.length > 1 && (
-          <div onClick={() => setModal({ k: "rolls" })} style={{ marginTop: 6, color: C.parchDim, fontSize: 12,
-            fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer" }}>
-            LAST ROLLS · {g.rolls.slice(-8).reverse().map((n, i) => (
-              <span key={i} style={{ color: n === 7 ? C.rust : i === 0 ? C.gold : C.parchDim, marginRight: 6 }}>{n}</span>
-            ))}
-          </div>
-        )}
         {note && <div style={{ marginTop: 6, color: note.startsWith("You stole") || MASCOT_LIST.some((m) => note.startsWith(MASCOTS[m].emoji)) || note.includes("accepted your trade") ? C.gold : "#f0b9a8", fontSize: 13, lineHeight: 1.4 }}>{note}</div>}
       </div>
 
-      {/* the ship's chat and the log, one line each, always in view — tap to open */}
+      {/* the ship's chat, one line, always in view — tap to open. The log
+          lives behind its header button; its line here only cost height. */}
       {(() => {
         const last = (g.chat || [])[(g.chat || []).length - 1];
         const unread = Math.max(0, (g.chat?.length || 0) - chatSeen);
-        const lastLog = g.log[g.log.length - 1];
         const oneLine = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 };
         return (
           <div style={{ padding: "7px 14px", borderBottom: `1px solid ${C.line}`, background: "rgba(255,255,255,.02)",
@@ -3527,13 +3531,6 @@ export default function App() {
               ) : <span style={{ ...oneLine, color: C.parchDim, fontStyle: "italic" }}>say something to the crew</span>}
               <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
             </div>
-            {lastLog && (
-              <div title="log-strip" onClick={() => setModal({ k: "log" })} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                <span style={{ fontFamily: dispFont, fontSize: 11, letterSpacing: ".1em", color: C.parchDim, flexShrink: 0 }}>LOG</span>
-                <span style={{ ...oneLine, color: C.parchDim }}>{lastLog.m}</span>
-                <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
-              </div>
-            )}
           </div>
         );
       })()}
