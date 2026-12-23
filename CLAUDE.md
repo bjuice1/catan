@@ -172,10 +172,19 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
 - **The turn screen is trimmed for height, not width (2026-12-22).** Player
   tiles are two lines (name + score, then `7c · 0d · +9` and badges; the
   `gained-line` is just the `+N`). On your own turn the dice bar has no
-  instruction text, the four earlier rolls sit under the dice
-  (`last-rolls`), and the log has no line under the board — only its header
-  button. The aim is no vertical scrolling on a phone; the board keeps its
+  instruction text, and one thin line under the dice holds the four
+  earlier rolls (`last-rolls`) with the latest log line beside them
+  (`log-strip`, one line, ellipsis) — the crew wanted to see the last move
+  without a row of its own. The aim is no vertical scrolling on a phone; the board keeps its
   full width.
+
+- **Second places are recorded per finished game, not tallied.** `histEntry`
+  writes `r`: the seats with the best final score among the non-winners
+  (hidden point cards counted, ties shared). It packs as an 8th `hi` field,
+  with the cup and map slots before it written empty when unused; entries
+  without `r` (every game before 2026-12-23) are written exactly as before
+  and simply count no second place — never backfill them. `secondsOf` reads
+  the count off the history; `standings` breaks win ties by it.
 
 - **Dev cards have their own faces (`DevIcon`) and one rule for "playable
   now" (`devPlayableNow`).** The hand's `dev-row` lights a card the way the

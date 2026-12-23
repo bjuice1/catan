@@ -548,7 +548,7 @@ function newGame(code, names, mapId) {
     rematch: "",
     wins: names.map(() => 0), // series tally, carried across rematches
     trophies: names.map(() => CUPS.map(() => 0)), // cup trophies per seat, one count per cup
-    history: [], // one {w, o, t, c[, k, cw]} per finished game: winner seat, draft order, win target, classic flag, cup + its winners
+    history: [], // one {w, o, t, c[, k, cw][, r]} per finished game: winner seat, draft order, win target, classic flag, cup + its winners, runner-up seats
     gameNo: 1,
     arena: { id: makeArenaId(), name: "" }, // carried across rematches; the id never changes
     log: [{ t: Date.now(), m: "Game created. Place your first town." }],
@@ -860,12 +860,20 @@ const cupLine = (g) => {
 
 /* the record a finished game leaves behind; entries from before rules were
    recorded have no t/c and are read as first-to-10. Cup games add the cup
-   (k) and the seats that took its trophy (cw, may be empty or shared). */
+   (k) and the seats that took its trophy (cw, may be empty or shared).
+   r is who came second: the best final score among everyone but the winner,
+   hidden point cards included (the game is over), shared on a tie. Entries
+   from before 2026-12-23 have no r — second places were never recorded. */
+const runnersUp = (g) => {
+  const rest = g.players.map((_, i) => i).filter((i) => i !== g.winner);
+  const best = Math.max(...rest.map((i) => scoreFor(g, i, true)));
+  return rest.filter((i) => scoreFor(g, i, true) === best);
+};
 const histEntry = (g) => {
   const k = cupOf(g);
   return {
     w: g.winner, o: g.setupOrder.slice(0, g.players.length).join(""),
-    t: g.rules?.win || 10, c: g.rules?.classic ? 1 : 0,
+    t: g.rules?.win || 10, c: g.rules?.classic ? 1 : 0, r: runnersUp(g).join(""),
     ...(k >= 0 ? { k, cw: cupWinners(g).join("") } : {}),
     ...(g.map && g.map !== "classic" ? { m: g.map } : {}),
   };
@@ -912,9 +920,11 @@ function seriesHistory(g) {
 }
 const draftPos = (entry, seat) => entry.o.indexOf(String(seat)); // seats are single digits
 
+/* second-place finishes on the arena's record, the game on screen included */
+const secondsOf = (g, i) => seriesHistory(g).filter((h) => (h.r || "").includes(String(i))).length;
 const standings = (g) => g.players
-  .map((p, i) => ({ i, name: p.name, w: (g.wins?.[i] || 0) + (g.winner === i ? 1 : 0) }))
-  .sort((a, b) => b.w - a.w || a.i - b.i);
+  .map((p, i) => ({ i, name: p.name, w: (g.wins?.[i] || 0) + (g.winner === i ? 1 : 0), s2: secondsOf(g, i) }))
+  .sort((a, b) => b.w - a.w || b.s2 - a.s2 || a.i - b.i);
 
 /* the moment everyone is in (or the host says go), shuffle who starts */
 function startLobby(g, dropOpen) {
@@ -1423,7 +1433,11 @@ function pack(g) {
     ws: (g.wins || []).join(","),
     hi: (g.history || []).map((h) => h.w + ":" + h.o + (h.t ? ":" + h.t + ":" + (h.c ? 1 : 0) : "")
       + (h.t && (h.k != null || h.m) ? ":" + (h.k != null ? h.k : "") + ":" + (h.cw || "") : "")
-      + (h.t && h.m ? ":" + MAP_LIST.indexOf(h.m) : "")),
+      + (h.t && h.m ? ":" + MAP_LIST.indexOf(h.m) : "")
+      /* the runner-up is an 8th field, so the cup and map slots before it are
+         filled in (empty) when the entry had none; entries without one are
+         written exactly as before */
+      + (h.t && h.r != null ? (h.k != null || h.m ? "" : "::") + (h.m ? "" : ":") + ":" + h.r : "")),
     /* trophies only ride along once someone has one — undefined drops out of the JSON */
     tp: (g.trophies || []).some((r) => r.some(Boolean)) ? g.trophies : undefined,
     ar: [g.arena?.id || "", g.arena?.name || ""],
@@ -1508,12 +1522,13 @@ function unpack(o) {
     rematch: o.rm || "",
     wins: o.ws ? o.ws.split(",").map(Number) : o.n.map(() => 0),
     history: (o.hi || []).map((s) => {
-      const [w, ord, t, c, k, cw, m] = s.split(":");
+      const [w, ord, t, c, k, cw, m, r] = s.split(":");
       if (!t) return { w: +w, o: ord };
       return {
         w: +w, o: ord, t: +t, c: +c,
         ...(k !== undefined && k !== "" ? { k: +k, cw } : {}),
         ...(MAP_LIST[m] ? { m: MAP_LIST[m] } : {}),
+        ...(r !== undefined ? { r } : {}),
       };
     }),
     trophies: o.n.map((_, i) => CUPS.map((_, k) => (o.tp && o.tp[i] && o.tp[i][k]) || 0)),
@@ -3451,22 +3466,11 @@ export default function App() {
       <div style={{ padding: "10px 14px", borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {g.dice && (
-            <span style={{ display: "inline-flex", flexDirection: "column", gap: 3, flexShrink: 0 }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
-                <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
-                <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
-                  color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
-              </span>
-              {/* the four rolls before this one, tucked under it — no row of their own */}
-              {g.rolls.length > 1 && (
-                <span title="last-rolls" onClick={() => setModal({ k: "rolls" })} style={{ color: C.parchDim, fontSize: 11,
-                  fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer", whiteSpace: "nowrap" }}>
-                  LAST {g.rolls.slice(-5, -1).reverse().map((n, i) => (
-                    <span key={i} style={{ color: n === 7 ? C.rust : C.parchDim, marginLeft: 5 }}>{n}</span>
-                  ))}
-                </span>
-              )}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+              <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
+              <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
+              <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
+                color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
             </span>
           )}
           {/* the one thing you must do now sits here, under the board, never below the fold */}
@@ -3508,11 +3512,29 @@ export default function App() {
                 : MASCOTS[mascotPick].emoji} Send</Btn>
           )}
         </div>
+        {/* one thin line under the dice: the four rolls before this one, and
+            beside them the last move anyone made — tap either for the full sheet */}
+        {(g.rolls.length > 1 || g.log.length > 0) && (
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 5, color: C.parchDim }}>
+            {g.rolls.length > 1 && (
+              <span title="last-rolls" onClick={() => setModal({ k: "rolls" })} style={{ fontSize: 11, flexShrink: 0,
+                fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer", whiteSpace: "nowrap" }}>
+                LAST {g.rolls.slice(-5, -1).reverse().map((n, i) => (
+                  <span key={i} style={{ color: n === 7 ? C.rust : C.parchDim, marginLeft: 5 }}>{n}</span>
+                ))}
+              </span>
+            )}
+            {g.log.length > 0 && (
+              <span title="log-strip" onClick={() => setModal({ k: "log" })} style={{ fontSize: 12, cursor: "pointer", flex: 1, minWidth: 0,
+                overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.log[g.log.length - 1].m}</span>
+            )}
+          </div>
+        )}
         {note && <div style={{ marginTop: 6, color: note.startsWith("You stole") || MASCOT_LIST.some((m) => note.startsWith(MASCOTS[m].emoji)) || note.includes("accepted your trade") ? C.gold : "#f0b9a8", fontSize: 13, lineHeight: 1.4 }}>{note}</div>}
       </div>
 
-      {/* the ship's chat, one line, always in view — tap to open. The log
-          lives behind its header button; its line here only cost height. */}
+      {/* the ship's chat, one line, always in view — tap to open. The last
+          move shares the last-rolls line above instead of a row of its own. */}
       {(() => {
         const last = (g.chat || [])[(g.chat || []).length - 1];
         const unread = Math.max(0, (g.chat?.length || 0) - chatSeen);
@@ -3645,6 +3667,7 @@ export default function App() {
                     <span style={{ width: 9, height: 9, borderRadius: 2, background: swatchBg(g.players[s.i].color) }} />
                     <span style={{ flex: 1, fontSize: 14, color: rank === 0 ? C.gold : C.parch }}>{s.name}</span>
                     {cabinet(tro[s.i]) && <span title="trophy-shelf" onClick={() => setModal({ k: "cups" })} style={{ fontSize: 13, cursor: "pointer" }}>{cabinet(tro[s.i])}</span>}
+                    {s.s2 > 0 && <span title="seconds" style={{ fontFamily: dispFont, fontSize: 11, color: C.parchDim, letterSpacing: ".06em" }}>2nd ×{s.s2}</span>}
                     <span style={{ fontFamily: dispFont, fontSize: 15, color: rank === 0 ? C.gold : C.parch }}>{s.w}</span>
                   </div>
                 ));
@@ -3932,7 +3955,7 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
                     <span style={{ fontFamily: dispFont, fontSize: 15, color: rank === 0 && s.w > 0 ? C.gold : C.parch }}>{s.w}</span>
                   </div>
                   <div style={{ marginLeft: 33, fontSize: 11, color: C.parchDim }}>
-                    gained {tot(0)} · stolen {tot(1)} · sevens {tot(2)}
+                    <span title="finishes">1st ×{s.w} · 2nd ×{s.s2}</span> · gained {tot(0)} · stolen {tot(1)} · sevens {tot(2)}
                   </div>
                   {cabinet(tro[s.i]) && (
                     <div title="trophy-cabinet" onClick={() => setModal({ k: "cups", back: modal })} style={{ marginLeft: 33, fontSize: 12, color: C.gold, cursor: "pointer" }}>🏆 {cabinet(tro[s.i])} <span style={{ color: C.parchDim }}>· what are these?</span></div>
@@ -4355,7 +4378,7 @@ function Modals({ modal, setModal, g, actor, hand, apply, owed, setNote, onMasco
         {rowLine(mapOf(g).ships ? "Longest trade route" : "Longest road", `${g.roadLen[who]} segment${g.roadLen[who] === 1 ? "" : "s"}${g.longestRoad === who ? " · holds Longest Road" : ""}`)}
         {rowLine("Gained from the dice", `${g.stats?.[who]?.[0] || 0} cards · stolen ${g.stats?.[who]?.[1] || 0}`)}
         {rowLine("Cards in hand", `${handTotal(g.hands[who])} resource · ${g.devHands[who].filter((c) => !c.used).length} dev`)}
-        {(g.wins?.[who] || 0) > 0 && rowLine("Series wins", g.wins[who])}
+        {((g.wins?.[who] || 0) > 0 || secondsOf(g, who) > 0) && rowLine("Series finishes", `${g.wins?.[who] || 0} first · ${secondsOf(g, who)} second`)}
         {mine && g.devHands[who].filter((c) => !c.used).length > 0 &&
           rowLine("Still in your hand", g.devHands[who].filter((c) => !c.used).map((c) => DEV_LABEL[c.type]).join(", "))}
         {(() => {

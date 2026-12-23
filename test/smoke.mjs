@@ -427,7 +427,7 @@ check("3:1 ports wear the rainbow ring", phones.every((w) => H(w).includes('clas
 // ---- roll history travels through the codec and shows hot/cold ----
 {
   const lr = phones[1].document.querySelector('[title="last-rolls"]');
-  check("the earlier rolls sit under the dice, not on a row of their own", !!lr && lr.textContent.startsWith("LAST") && !H(phones[1]).includes("LAST ROLLS"));
+  check("the earlier rolls sit on one thin line under the dice", !!lr && lr.textContent.startsWith("LAST") && !H(phones[1]).includes("LAST ROLLS"));
   check("they keep to the four rolls before the current one", !!lr && lr.querySelectorAll("span").length === 4);
 }
 {
@@ -909,8 +909,12 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
     const strip = Q.document.querySelector('[title="chat-strip"]');
     check("the latest chat message shows under the board on the other phone",
       !!strip && strip.textContent.includes("🦆") && /CHAT \d/.test(strip.textContent));
-    check("the log takes no line under the board — it lives behind its button",
-      !Q.document.querySelector('[title="log-strip"]') && !!btn(Q, "Log"));
+    {
+      const lg = Q.document.querySelector('[title="log-strip"]'), lr = Q.document.querySelector('[title="last-rolls"]');
+      check("the last move shows beside the last rolls, on the same line",
+        !!lg && lg.textContent.length > 10 && (!lr || lr.parentElement === lg.parentElement)
+        && H(Q).indexOf('title="log-strip"') < H(Q).indexOf('title="chat-strip"'));
+    }
 
     // send a creature in this game too, so the rematch check below has
     // something that must NOT follow the crew into the next island
@@ -1013,6 +1017,13 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
     click(otherW, "Log");
     await sleep(200);
     check("series stats show in the log sheet", /gained \d+ · stolen \d+ · sevens \d+/.test(H(otherW)));
+    // the arena counts first AND second place finishes: one game in, one seat
+    // has the win and the other the second place
+    {
+      const fin = [...otherW.document.querySelectorAll('[title="finishes"]')].map((e) => e.textContent).sort();
+      check("the arena record shows first and second place finishes for every player",
+        fin.length === 2 && fin[0] === "1st ×0 · 2nd ×1" && fin[1] === "1st ×1 · 2nd ×0");
+    }
     check("draft-order record tracks who won from which position",
       H(otherW).includes("Draft-order record") && /1st drafted: \d+ of 1 · 2nd drafted: \d+ of 1/.test(H(otherW)));
     click(otherW, "×");
@@ -1021,7 +1032,9 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
     check("the arena id and name carry into the rematch",
       !!oldS.ar[0] && newS.ar[0] === oldS.ar[0] && newS.ar[1] === "Duck Pond");
     check("the finished game records its rules in the history",
-      newS.hi.length === 1 && /^\d:\d\d:10:0$/.test(newS.hi[0]));
+      newS.hi.length === 1 && /^\d:\d\d:10:0::::\d$/.test(newS.hi[0]));
+    check("the finished game records who came second — the other seat",
+      newS.hi[0].split(":")[7] === String(1 - +newS.hi[0].split(":")[0]));
     check("the win tally is untouched by the arena fields", newS.ws.split(",").map(Number).reduce((a, b) => a + b, 0) === 1);
     // whatever was sent after someone in the old game stays there: the
     // rematch starts with no creature, word or picture on its island
@@ -1121,7 +1134,7 @@ check("server state blob stays small", stored.blob.length > 0 && stored.blob.len
       const g4 = nextCode ? await decodeState(nextCode) : null;
       check("the cup trophy carries into game 4, on the right seat",
         !!g4 && g4.gn === 4 && g4.tp?.[1]?.[0] === 1 && g4.tp?.[0]?.every((x) => x === 0));
-      check("the cup is recorded in the history entry", !!g4 && /:0:1$/.test(g4.hi[g4.hi.length - 1]));
+      check("the cup is recorded in the history entry", !!g4 && /:0:1::\d+$/.test(g4.hi[g4.hi.length - 1]));
       check("the rematch is played on the island that was picked, to its own target",
         !!g4 && g4.mp === 1 && g4.ru[0] === 14 && g4.t.length === 37 && g4.ar[0] === cupG.ar[0]);
       check("the trophy shows on the player's tile in game 4", !!nextCode && H(K).includes("🏆1"));
