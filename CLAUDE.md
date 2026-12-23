@@ -160,20 +160,14 @@ test/smoke.mjs    Real server + four jsdom phones. See below.
   in the blob (`dph`). Albums burn with the game, so the next game simply
   re-uploads. `dp` is already the dev-card-played flag — don't reuse it.
 
-- **The turn screen is laid out for one thumb.** A rail (`thumb-rail`) pops
-  up beside the board holding ONLY what can be done right now: dev cards
-  playable this moment (`rail-devs`, one-tap play) and pieces you can afford
-  and place (`quick-build`: road, ship, town, city, dev, sacrifice as
-  "+1★"). Nothing to do, no rail. `rail-close` shuts it for the turn
-  (`railShut` holds the turn number), `rail-open` is the corner tab that
-  brings it back, and it returns by itself next turn. Find its buttons by
-  title (`build-dev`), never by position — the list changes with the hand.
-  Chat is NOT in the rail (the user asked for it back in the header). The
-  dice bar (`turn-bar`) is the dice, the four earlier rolls tucked under
-  them (`last-rolls`) and End turn — no instructions and no trade button on
-  your own turn; trading is the Trade tab and the port row. `harbor-hand`
-  (local, like `harbor-view`) mirrors the rail and the bar for a left
-  thumb. The log has no strip under the board, only its header button.
+- **A side rail beside the board was tried and thrown out (2026-12-22).**
+  A vertical strip of build/dev buttons next to the board, for one-handed
+  play, shipped for an hour: the crew disliked that it made the board
+  smaller and that it popped open after a roll, and it was reverted the
+  same day (commits 42ce794 and 3d5db29 hold the code). Don't shrink or
+  resize the board for controls. Open ideas from the crew instead: a
+  "dumbed down" view toggle like extended view, and dropping the stats line
+  from the player tiles to save height.
 
 - **Dev cards have their own faces (`DevIcon`) and one rule for "playable
   now" (`devPlayableNow`).** The hand's `dev-row` lights a card the way the

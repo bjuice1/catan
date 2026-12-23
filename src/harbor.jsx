@@ -636,21 +636,13 @@ const canShrink = () => {
 function myWord() {
   try { return (window.localStorage.getItem("harbor-mascot-word") || "").slice(0, WORD_MAX); } catch { return ""; }
 }
-/* extended view: the build tab's rows with costs and counts. Off, the thumb
-   rail's piece icons in your colour are all you get — a per-phone preference */
+/* extended view: the build tab's rows with costs and counts. Off, the quick
+   row's piece icons in your colour are all you get — a per-phone preference */
 function myExtended() {
   try { return window.localStorage.getItem("harbor-view") !== "simple"; } catch { return true; }
 }
 function rememberExtended(on) {
   try { window.localStorage.setItem("harbor-view", on ? "full" : "simple"); } catch { /* best effort */ }
-}
-/* which thumb plays: the build rail and End turn sit on that side of the
-   screen — a per-phone preference, like the view toggle */
-function myLefty() {
-  try { return window.localStorage.getItem("harbor-hand") === "left"; } catch { return false; }
-}
-function rememberLefty(on) {
-  try { window.localStorage.setItem("harbor-hand", on ? "left" : "right"); } catch { /* best effort */ }
 }
 function rememberMascot(kind, word) {
   try {
@@ -2364,8 +2356,6 @@ export default function App() {
   const [chatSeen, setChatSeen] = useState(0);
   const [mascotPick, setMascotPick] = useState(() => myMascot());
   const [extended, setExtended] = useState(() => myExtended());
-  const [lefty, setLefty] = useState(() => myLefty());
-  const [railShut, setRailShut] = useState(-1); // the turn number the thumb rail was closed on
 
   /* remember how much of the chat this phone has read */
   useEffect(() => {
@@ -3208,24 +3198,6 @@ export default function App() {
     if (k === "point") return canBuyPoint(g, actor);
     return false;
   };
-  /* the thumb rail pops up beside the board with only what you can do right
-     now: dev cards that can be played this moment, pieces you can afford
-     and have a spot for. Nothing to do, no rail. It can be closed for the
-     turn (a small tab brings it back) and returns by itself next turn. */
-  const railDevs = myTurn && (g.phase === "roll" || g.phase === "main")
-    ? Object.keys(DEV_LABEL).filter((t) => g.devHands[actor].some((c) => c.type === t && devPlayable(c))) : [];
-  const railBuilds = myTurn && g.phase === "main" ? [
-    ["road", () => startBuild("road")],
-    ...(seaMap ? [["ship", () => startBuild("ship")]] : []),
-    ["town", () => startBuild("town")],
-    ["city", () => startBuild("city")],
-    ["dev", () => apply((d) => buyDev(d, actor))],
-    ...(g.rules?.masters ? [["point", () => setModal({ k: "point" })]] : []),
-  ].filter(([k]) => canDo(k)) : [];
-  const railN = railDevs.length + railBuilds.length;
-  const railOpen = railN > 0 && railShut !== g.turnNo;
-  const railH = railN <= 6 ? 42 : railN <= 7 ? 36 : railN <= 8 ? 32 : 30;
-  const railGap = railN <= 6 ? 5 : 4;
   const startBuild = (kind) => {
     if (kind === "road") setSel({ kind: "road", options: new Set(legalRoads(g, actor, null)) });
     if (kind === "ship") setSel({ kind: "ship", options: new Set(legalShips(g, actor, null)) });
@@ -3288,7 +3260,7 @@ export default function App() {
       case "discard": return "Waiting for the others to discard.";
       case "robber": return "Tap a hex to move the robber.";
       case "steal": return "Choose someone to rob.";
-      case "main": return "";
+      case "main": return "Build, trade, or end the turn.";
       default: return "";
     }
   })();
@@ -3428,10 +3400,8 @@ export default function App() {
         </div>
       )}
 
-      {/* the board, with a thumb rail that pops up down one side holding
-          whatever you can do right now, stacked where one hand reaches it */}
-      <div title="board-row" style={{ position: "relative", display: "flex", flexDirection: lefty ? "row-reverse" : "row", alignItems: "stretch" }}>
-        <div className={shaking ? "hb-shake" : undefined} style={{ position: "relative", flex: 1, minWidth: 0 }}>
+      <div style={{ position: "relative" }}>
+        <div className={shaking ? "hb-shake" : undefined} style={{ position: "relative" }}>
         <Board g={g} sel={effSel} onPick={onPick} pending={pendingValid ? pending : null} />
         {(duckFresh || quackedMe) && (
           <div className="hb-quack" style={{ position: "absolute", right: 10, bottom: 8, zIndex: 5,
@@ -3449,53 +3419,6 @@ export default function App() {
           </div>
         )}
       </div>
-        {railOpen && (
-        <div title="thumb-rail" style={{ width: 52, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end",
-          alignItems: "center", gap: railGap, padding: "6px 0", background: "rgba(255,255,255,.02)",
-          [lefty ? "borderRight" : "borderLeft"]: `1px solid ${C.line}` }}>
-          <button title="rail-close" onClick={() => setRailShut(g.turnNo)} style={{ width: 42, height: 26, borderRadius: 6, padding: 0,
-            cursor: "pointer", background: "transparent", border: `1px solid ${C.line}`, color: C.parchDim, fontSize: 15, lineHeight: 1 }}>×</button>
-          {railDevs.length > 0 && (
-            <div title="rail-devs" style={{ display: "flex", flexDirection: "column", gap: railGap,
-              ...(railBuilds.length ? { paddingBottom: railGap, borderBottom: `1px solid ${C.line}` } : {}) }}>
-              {railDevs.map((t) => {
-                const n = g.devHands[actor].filter((c) => !c.used && c.type === t).length;
-                return (
-                  <button key={t} title={`rail-dev-${t}`} className="hb-urgent" onClick={() => playDevType(t)}
-                    style={{ width: 42, height: railH, position: "relative", borderRadius: 6, padding: 0, cursor: "pointer",
-                      background: "rgba(224,164,55,.16)", border: `1px solid ${C.gold}` }}>
-                    <span style={{ display: "flex", justifyContent: "center" }}><DevIcon type={t} size={Math.min(26, railH - 8)} /></span>
-                    {n > 1 && <span style={{ position: "absolute", right: 2, bottom: 0, fontFamily: dispFont, fontSize: 10, color: C.gold }}>×{n}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {railBuilds.length > 0 && (
-            <div title="quick-build" style={{ display: "flex", flexDirection: "column", gap: railGap }}>
-              {railBuilds.map(([k, go]) => {
-                const active = sel?.kind === k;
-                return (
-                  <button key={k} title={`build-${k}`} onClick={() => { setTab("build"); go(); }} style={{ width: 42, height: railH,
-                    background: active ? "rgba(224,164,55,.28)" : "rgba(224,164,55,.12)",
-                    border: `1px solid ${C.gold}`, borderRadius: 6, padding: 0, cursor: "pointer" }}>
-                    {/* a bare star read as nothing — say what the sacrifice buys */}
-                    {k === "point"
-                      ? <span style={{ fontFamily: dispFont, fontSize: 13, color: C.gold, letterSpacing: ".04em" }}>+1★</span>
-                      : <PieceIcon kind={k} color={g.players[actor].color} size={Math.min(26, railH - 6)} />}</button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        )}
-        {/* closed for this turn: a small tab in the board's corner brings it back */}
-        {railN > 0 && !railOpen && (
-          <button title="rail-open" onClick={() => setRailShut(-1)} style={{ position: "absolute", bottom: 8, [lefty ? "left" : "right"]: 0,
-            width: 30, height: 44, padding: 0, cursor: "pointer", background: "rgba(224,164,55,.16)", border: `1px solid ${C.gold}`,
-            [lefty ? "borderLeft" : "borderRight"]: "none", borderRadius: lefty ? "0 6px 6px 0" : "6px 0 0 6px",
-            color: C.gold, fontFamily: dispFont, fontSize: 13, lineHeight: 1.1 }}>{lefty ? "›" : "‹"}<br />{railN}</button>
-        )}
         {gains && (
           <div key={gains.key} style={{ position: "absolute", top: "38%", left: 0, right: 0, textAlign: "center",
             pointerEvents: "none", fontFamily: dispFont, fontSize: 30, color: C.gold,
@@ -3525,24 +3448,13 @@ export default function App() {
       )}
 
       <div style={{ padding: "10px 14px", borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
-        <div title="turn-bar" style={{ display: "flex", alignItems: "center", gap: 10, flexDirection: lefty ? "row-reverse" : "row" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {g.dice && (
-            <span style={{ display: "inline-flex", flexDirection: "column", gap: 3, flexShrink: 0 }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
-                <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
-                <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
-                  color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
-              </span>
-              {/* the four rolls before this one, tucked under it — no row of their own */}
-              {g.rolls.length > 1 && (
-                <span title="last-rolls" onClick={() => setModal({ k: "rolls" })} style={{ color: C.parchDim, fontSize: 11,
-                  fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer", whiteSpace: "nowrap" }}>
-                  LAST {g.rolls.slice(-5, -1).reverse().map((n, i) => (
-                    <span key={i} style={{ color: n === 7 ? C.rust : C.parchDim, marginLeft: 5 }}>{n}</span>
-                  ))}
-                </span>
-              )}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+              <Die key={"d0-" + g.rolls.length} n={g.dice[0]} hot={g.dice[0] + g.dice[1] === 7} />
+              <Die key={"d1-" + g.rolls.length} n={g.dice[1]} hot={g.dice[0] + g.dice[1] === 7} />
+              <span style={{ fontFamily: dispFont, fontSize: 24, marginLeft: 3,
+                color: g.dice[0] + g.dice[1] === 7 ? C.rust : C.gold }}>{g.dice[0] + g.dice[1]}</span>
             </span>
           )}
           {/* the one thing you must do now sits here, under the board, never below the fold */}
@@ -3563,19 +3475,19 @@ export default function App() {
             <span style={{ fontSize: 15, lineHeight: 1.4 }}>{status}</span>
           )}
           {owed > 0 && (
-            <Btn tone="warn" style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
+            <Btn tone="warn" style={{ marginLeft: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
               onClick={() => setModal({ k: "discard" })}>Discard {owed} cards</Btn>
           )}
           {owedGold > 0 && (
-            <Btn tone="go" style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
+            <Btn tone="go" style={{ marginLeft: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
               onClick={() => setModal({ k: "gold" })}>💰 Pick {owedGold}</Btn>
           )}
           {myTurn && g.phase === "main" && (
-            <Btn tone="warn" style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "13px 18px", fontSize: 14, flexShrink: 0 }}
+            <Btn tone="warn" style={{ marginLeft: "auto", padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
               onClick={() => apply((d) => endTurn(d))}>End turn</Btn>
           )}
           {!myTurn && g.winner == null && owed === 0 && owedGold === 0 && g.players[g.turn]?.claimed && (
-            <Btn title="pick-mascot" onClick={() => setModal({ k: "mascot" })} style={{ [lefty ? "marginRight" : "marginLeft"]: "auto", padding: "8px 10px", fontSize: 12, flexShrink: 0 }}>▾</Btn>
+            <Btn title="pick-mascot" onClick={() => setModal({ k: "mascot" })} style={{ marginLeft: "auto", padding: "8px 10px", fontSize: 12, flexShrink: 0 }}>▾</Btn>
           )}
           {!myTurn && g.winner == null && owed === 0 && owedGold === 0 && g.players[g.turn]?.claimed && (
             <Btn title={`send-${mascotPick}`} style={{ padding: "8px 13px", fontSize: 12, flexShrink: 0 }}
@@ -3584,29 +3496,44 @@ export default function App() {
                 : MASCOTS[mascotPick].emoji} Send</Btn>
           )}
         </div>
+        {g.rolls.length > 1 && (
+          <div onClick={() => setModal({ k: "rolls" })} style={{ marginTop: 6, color: C.parchDim, fontSize: 12,
+            fontFamily: dispFont, letterSpacing: ".08em", cursor: "pointer" }}>
+            LAST ROLLS · {g.rolls.slice(-8).reverse().map((n, i) => (
+              <span key={i} style={{ color: n === 7 ? C.rust : i === 0 ? C.gold : C.parchDim, marginRight: 6 }}>{n}</span>
+            ))}
+          </div>
+        )}
         {note && <div style={{ marginTop: 6, color: note.startsWith("You stole") || MASCOT_LIST.some((m) => note.startsWith(MASCOTS[m].emoji)) || note.includes("accepted your trade") ? C.gold : "#f0b9a8", fontSize: 13, lineHeight: 1.4 }}>{note}</div>}
       </div>
 
-      {/* the crew's chat, one line, always in view and lit while there is
-          something unread — tap to open. The log lives behind its button. */}
+      {/* the ship's chat and the log, one line each, always in view — tap to open */}
       {(() => {
         const last = (g.chat || [])[(g.chat || []).length - 1];
         const unread = Math.max(0, (g.chat?.length || 0) - chatSeen);
+        const lastLog = g.log[g.log.length - 1];
         const oneLine = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 };
         return (
-          <div title="chat-strip" onClick={() => setModal({ k: "chat" })} style={{ padding: unread ? "10px 14px" : "7px 14px",
-            borderBottom: `1px solid ${unread ? C.gold : C.line}`, borderTop: unread ? `1px solid ${C.gold}` : "none",
-            background: unread ? "rgba(224,164,55,.14)" : "rgba(255,255,255,.02)",
-            display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: unread ? 15 : 13 }}>
-            <span style={{ fontFamily: dispFont, fontSize: 11, letterSpacing: ".1em", color: unread ? C.gold : C.parchDim, flexShrink: 0 }}>
-              CHAT{unread ? ` ${Math.min(40, unread)}` : ""}</span>
-            {last ? (
-              <span style={{ ...oneLine, color: unread ? C.parch : C.parchDim }}>
-                <span style={{ color: last.p === actor ? C.gold : C.parchDim, fontFamily: dispFont, fontSize: 12 }}>{pname(g, last.p)}</span>
-                {" "}{/^\[\[img:/.test(last.m) ? "📷 photo" : last.m}
-              </span>
-            ) : <span style={{ ...oneLine, color: C.parchDim, fontStyle: "italic" }}>say something to the crew</span>}
-            <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
+          <div style={{ padding: "7px 14px", borderBottom: `1px solid ${C.line}`, background: "rgba(255,255,255,.02)",
+            display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
+            <div title="chat-strip" onClick={() => setModal({ k: "chat" })} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+              <span style={{ fontFamily: dispFont, fontSize: 11, letterSpacing: ".1em", color: unread ? C.gold : C.parchDim, flexShrink: 0 }}>
+                CHAT{unread ? ` ${Math.min(40, unread)}` : ""}</span>
+              {last ? (
+                <span style={{ ...oneLine, color: unread ? C.parch : C.parchDim }}>
+                  <span style={{ color: last.p === actor ? C.gold : C.parchDim, fontFamily: dispFont, fontSize: 12 }}>{pname(g, last.p)}</span>
+                  {" "}{/^\[\[img:/.test(last.m) ? "📷 photo" : last.m}
+                </span>
+              ) : <span style={{ ...oneLine, color: C.parchDim, fontStyle: "italic" }}>say something to the crew</span>}
+              <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
+            </div>
+            {lastLog && (
+              <div title="log-strip" onClick={() => setModal({ k: "log" })} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                <span style={{ fontFamily: dispFont, fontSize: 11, letterSpacing: ".1em", color: C.parchDim, flexShrink: 0 }}>LOG</span>
+                <span style={{ ...oneLine, color: C.parchDim }}>{lastLog.m}</span>
+                <span style={{ color: C.parchDim, flexShrink: 0 }}>›</span>
+              </div>
+            )}
           </div>
         );
       })()}
@@ -3620,10 +3547,6 @@ export default function App() {
               style={{ background: "transparent", border: "none", padding: "0 0 6px", cursor: "pointer", fontFamily: dispFont,
                 fontSize: 10, letterSpacing: ".18em", textTransform: "uppercase", color: extended ? C.gold : C.parchDim }}>
               Extended view {extended ? "on" : "off"}</button>
-            <button title="hand-side" onClick={() => { rememberLefty(!lefty); setLefty(!lefty); }}
-              style={{ background: "transparent", border: "none", padding: "0 0 6px", cursor: "pointer", fontFamily: dispFont,
-                fontSize: 10, letterSpacing: ".18em", textTransform: "uppercase", color: C.parchDim }}>
-              {lefty ? "Left" : "Right"} hand</button>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
             {RES.map((r) => <Chip key={r} res={r} n={hand[r]} />)}
@@ -3644,6 +3567,29 @@ export default function App() {
                     textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>
                     <span style={{ opacity: ready || t === "vp" ? 1 : 0.6 }}><DevIcon type={t} size={24} /></span>
                     {DEV_SHORT[t]}{mineOf.length > 1 ? ` ×${mineOf.length}` : ""}</button>
+                );
+              })}
+            </div>
+          )}
+          {/* what you can build right now, one tap away — no scrolling to the build tab */}
+          {myTurn && g.phase === "main" && (
+            <div title="quick-build" style={{ display: "flex", gap: 6, marginTop: 10 }}>
+              {[
+                ["road", "Road", canDo("road"), () => startBuild("road")],
+                ...(seaMap ? [["ship", "Ship", canDo("ship"), () => startBuild("ship")]] : []),
+                ["town", "Town", canDo("town"), () => startBuild("town")],
+                ["city", "City", canDo("city"), () => startBuild("city")],
+                ["dev", "Dev card", canDo("dev"), () => apply((d) => buyDev(d, actor))],
+                ...(g.rules?.masters ? [["point", "Sacrifice", canDo("point"), () => setModal({ k: "point" })]] : []),
+              ].map(([k, label, ok, go]) => {
+                const active = sel?.kind === k;
+                return (
+                  <button key={k} disabled={!ok} onClick={() => { setTab("build"); go(); }} style={{ flex: 1,
+                    background: active ? "rgba(224,164,55,.28)" : ok ? "rgba(224,164,55,.12)" : "rgba(255,255,255,.03)",
+                    border: `1px solid ${ok ? C.gold : C.line}`, color: ok ? C.gold : C.parchDim, opacity: ok ? 1 : 0.35,
+                    borderRadius: 5, padding: extended ? "7px 2px" : "6px 2px 4px", fontFamily: dispFont, fontSize: 11, letterSpacing: ".08em",
+                    textTransform: "uppercase", cursor: ok ? "pointer" : "default" }}>
+                    {extended ? `${ok ? "✓ " : ""}${label}` : <PieceIcon kind={k} color={g.players[actor].color} />}</button>
                 );
               })}
             </div>
@@ -3812,7 +3758,7 @@ export default function App() {
             {tab === "build" && !extended && (
               <div style={{ color: C.parchDim, fontSize: 13, lineHeight: 1.5 }}>
                 {g.freeRoads > 0 && <div style={{ color: C.gold, marginBottom: 4 }}>Road building: {g.freeRoads} free left.</div>}
-                Tap a lit piece beside the board to build it.
+                Tap a lit piece under your hand to build it.
                 {sel && <div style={{ color: C.gold, marginTop: 4 }}>Tap a highlighted spot on the board.</div>}
               </div>
             )}
